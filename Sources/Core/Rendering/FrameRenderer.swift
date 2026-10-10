@@ -67,7 +67,7 @@ class FrameRenderer {
     }
 }
 
-struct FrameViewConfig {
+struct FrameViewConfig: Equatable {
     var layoutMode: String
     var verticalAlignment: String
     var metadataPosition: String
@@ -119,9 +119,9 @@ struct FrameViewConfig {
         coverScale = defaults.object(forKey: "coverScale") != nil ? defaults.double(forKey: "coverScale") : 1.0
         fontFamily = defaults.string(forKey: "fontFamily") ?? "Lexend"
         customFontName = defaults.string(forKey: "customFontName") ?? ""
-        titleFontSize = defaults.object(forKey: "titleFontSize") != nil ? defaults.double(forKey: "titleFontSize") : 60.0
-        subtitleFontSize = defaults.object(forKey: "subtitleFontSize") != nil ? defaults.double(forKey: "subtitleFontSize") : 40.0
-        trackFontSize = defaults.object(forKey: "trackFontSize") != nil ? defaults.double(forKey: "trackFontSize") : 35.0
+        titleFontSize = defaults.object(forKey: "titleFontSize") != nil ? defaults.double(forKey: "titleFontSize") : 64.0
+        subtitleFontSize = defaults.object(forKey: "subtitleFontSize") != nil ? defaults.double(forKey: "subtitleFontSize") : 20.0
+        trackFontSize = defaults.object(forKey: "trackFontSize") != nil ? defaults.double(forKey: "trackFontSize") : 24.0
         useCustomColors = defaults.bool(forKey: "useCustomColors")
         bgR = defaults.object(forKey: "customBgColorR") != nil ? defaults.double(forKey: "customBgColorR") : 0.2
         bgG = defaults.object(forKey: "customBgColorG") != nil ? defaults.double(forKey: "customBgColorG") : 0.2
@@ -133,6 +133,414 @@ struct FrameViewConfig {
     }
 }
 
+
+// All measurements use a 1920×1080 design space. The renderer draws these exact
+// lines, so fallback fonts, wrapping, pagination and overflow checks agree.
+struct FrameTextBlock {
+    struct Line {
+        let text: String
+        let regular: CTLine
+        let bold: CTLine
+        let width: CGFloat
+        let ascent: CGFloat
+        let height: CGFloat
+    }
+    let lines: [Line]
+    let width: CGFloat
+    var height: CGFloat { lines.reduce(0) { $0 + $1.height } }
+    var overflows: Bool { lines.contains { $0.width > width + 0.5 } }
+
+    init(_ text: String, width: CGFloat, regular: NSFont, bold: NSFont? = nil, language: String? = nil, credits: Bool = false, weight: Double = 400) {
+        self.width = max(1, width)
+        let boldWeight = bold == nil ? weight : 700
+        let bold = bold ?? regular
+        let normalText = RenderTypography.attributed(text, font: regular, weight: weight, language: language)
+        let boldText = RenderTypography.attributed(text, font: bold, weight: boldWeight, language: language)
+        let availableWidth = self.width
+        let source = text as NSString
+        let normalTypesetter = CTTypesetterCreateWithAttributedString(normalText)
+        let boldTypesetter = CTTypesetterCreateWithAttributedString(boldText)
+        // Break between credited people, never preferentially inside a CV bracket.
+        var creditBreaks = [Int]()
+        var offset = 0
+        var depth = 0
+        for character in text {
+            offset += String(character).utf16.count
+            if character == "(" || character == "（" { depth += 1 }
+            if character == ")" || character == "）" { depth = max(0, depth - 1) }
+            if depth == 0 && "、,，;；".contains(character) { creditBreaks.append(offset) }
+        }
+        var result = [Line]()
+        var start = 0
+        while start < source.length {
+            let normalCount = CTTypesetterSuggestLineBreak(normalTypesetter, start, Double(availableWidth))
+            let boldCount = CTTypesetterSuggestLineBreak(boldTypesetter, start, Double(availableWidth))
+            var count = max(1, min(normalCount, boldCount))
+            count = min(count, source.length - start)
+            // Never split UTF-16 surrogate pairs or a composed character.
+            let boundary = start + count
+            if boundary < source.length {
+                let cluster = source.rangeOfComposedCharacterSequence(at: boundary)
+                if cluster.location < boundary {
+                    count = cluster.location > start ? cluster.location - start : NSMaxRange(cluster) - start
+                }
+            }
+            let hardBreak = source.range(of: "\n", range: NSRange(location: start, length: count))
+            if hardBreak.location != NSNotFound {
+                count = NSMaxRange(hardBreak) - start
+            } else if credits && start + count < source.length,
+                      let preferred = creditBreaks.last(where: { $0 > start && $0 <= start + count }) {
+                count = preferred - start
+            }
+            let value = source.substring(with: NSRange(location: start, length: count))
+                .trimmingCharacters(in: .newlines)
+            let normalLine = CTTypesetterCreateLine(normalTypesetter, CFRange(location: start, length: count))
+            let boldLine = CTTypesetterCreateLine(boldTypesetter, CFRange(location: start, length: count))
+            var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+            let w1 = CGFloat(CTLineGetTypographicBounds(normalLine, &a, &d, &l))
+            var ba: CGFloat = 0, bd: CGFloat = 0, bl: CGFloat = 0
+            let w2 = CGFloat(CTLineGetTypographicBounds(boldLine, &ba, &bd, &bl))
+            let ascent = max(a, ba, regular.ascender, bold.ascender)
+            let descent = max(d, bd, -regular.descender, -bold.descender)
+            result.append(Line(text: value, regular: normalLine, bold: boldLine, width: max(w1, w2),
+                               ascent: ascent, height: ceil(ascent + descent + max(l, bl, 2))))
+            start += count
+        }
+        self.lines = result
+    }
+}
+
+struct FrameTextLayout {
+    struct Metadata {
+        let title: FrameTextBlock
+        let subtitle: FrameTextBlock
+        let details: FrameTextBlock?
+        var height: CGFloat { title.height + subtitle.height + (title.height > 0 && subtitle.height > 0 ? 10 : 0) + (details.map { $0.height + 8 } ?? 0) }
+    }
+    struct Row {
+        let title: FrameTextBlock
+        let artist: FrameTextBlock
+        let inline: Bool
+        var height: CGFloat { inline ? max(title.height, artist.height) : title.height + (artist.height > 0 ? artist.height + 4 : 0) }
+    }
+    struct Page {
+        var left: [Int]
+        var right: [Int]
+        var indices: [Int] { left + right }
+    }
+    struct SectionHeading {
+        let title: FrameTextBlock
+        let subtitle: FrameTextBlock
+        let inline: Bool
+        var baseline: CGFloat { max(title.lines.first?.ascent ?? 0, subtitle.lines.first?.ascent ?? 0) }
+        var height: CGFloat {
+            if inline {
+                // Shared baseline: reserve both fonts' ascent and below-baseline
+                // space, not just the larger of their independent line heights.
+                return baseline + max(title.height - (title.lines.first?.ascent ?? 0),
+                                      subtitle.height - (subtitle.lines.first?.ascent ?? 0))
+            }
+            return title.height + subtitle.height + (title.height > 0 && subtitle.height > 0 ? 4 : 0)
+        }
+    }
+    let config: FrameViewConfig
+    let language: String?
+    let trackWidth: CGFloat
+    let metadataWidth: CGFloat
+    let rows: [Row]
+    let metadata: [Int: Metadata]
+    let discHeadings: [Int: SectionHeading]
+    let chapterHeadings: [UUID: SectionHeading]
+    let pages: [Page]
+    let titleOverflow: Bool
+    let subtitleOverflow: Bool
+    let trackOverflow: Bool
+    let trackAreaHeight: CGFloat
+    var metadataHeight: CGFloat { metadata.values.map(\.height).max() ?? 0 }
+
+    static func font(config: FrameViewConfig, size: CGFloat, weight: Double) -> NSFont {
+        let family = config.fontFamily == "Custom" ? config.customFontName : config.fontFamily
+        return RenderTypography.font(family: family, size: size, weight: weight)
+    }
+
+    init(meta: AlbumMetadata, config: FrameViewConfig) {
+        self.config = config
+        let language = ["SC": "zh-Hans", "TC": "zh-Hant", "JP": "ja", "KR": "ko"][meta.cjkVariant]
+        self.language = language
+        let center = config.layoutMode == "Center"
+        let metadataWidth = center ? 600 * max(1, config.coverScale) : 1680 - 800 * config.coverScale
+        let width = center ? (1720 - metadataWidth) / 2 : metadataWidth
+        self.trackWidth = max(1, width)
+        self.metadataWidth = max(1, metadataWidth)
+        func block(_ text: String, _ size: Double, _ weight: Double, _ width: CGFloat, animated: Bool = false, credits: Bool = false) -> FrameTextBlock {
+            FrameTextBlock(text, width: width, regular: Self.font(config: config, size: size, weight: weight),
+                           bold: animated ? Self.font(config: config, size: size, weight: 700) : nil,
+                           language: language, credits: credits, weight: weight)
+        }
+        func joined(_ values: [String]) -> String { values.filter { !$0.isEmpty }.joined(separator: " • ") }
+        let discs = Set(meta.tracks.map { $0.discNumber ?? 1 })
+        let labelPosition = meta.overrideDiscLabelPosition ?? config.discLabelPosition
+        func sectionHeading(_ name: String, note: String, separator: String) -> SectionHeading {
+            let title = block(name, config.trackFontSize, 700, width)
+            let subtitle = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suffix = block(subtitle.isEmpty ? "" : separator + subtitle, config.trackFontSize * 0.8, 400, width)
+            let inline = !name.contains("\n") && !subtitle.contains("\n") &&
+                title.lines.count == 1 && suffix.lines.count == 1 &&
+                (title.lines.first?.width ?? 0) + (suffix.lines.first?.width ?? 0) <= width
+            return SectionHeading(title: title,
+                subtitle: inline ? suffix : block(subtitle, config.trackFontSize * 0.8, 400, width, credits: true),
+                inline: inline)
+        }
+        var discHeadings = [Int: SectionHeading]()
+        if labelPosition == "Above Tracks" {
+            for disc in discs {
+                if let heading = meta.discHeading(for: disc) {
+                    discHeadings[disc] = sectionHeading(heading.title, note: heading.note, separator: "   ")
+                }
+            }
+        }
+        self.discHeadings = discHeadings
+        var chapterHeadings = [UUID: SectionHeading]()
+        for chapter in meta.chapters {
+            chapterHeadings[chapter.id] = sectionHeading(chapter.title, note: chapter.subtitle ?? "", separator: " - ")
+        }
+        self.chapterHeadings = chapterHeadings
+        var metadata = [Int: Metadata]()
+        for disc in discs.union([1]) {
+            let discText = meta.discLabel(for: disc)
+            let label = labelPosition == "Hidden" ? "" : discText
+            var title = meta.title
+            if !label.isEmpty && labelPosition == "Right of Title" { title += " (\(label))" }
+            if !label.isEmpty && labelPosition == "Left of Title" { title = "(\(label)) " + title }
+            let artist = config.isCompilation ? "Various Artists" : meta.artist
+            let detail = joined([labelPosition == "Subtitle" ? label : "", meta.year, meta.genre])
+            let combined = block(joined([labelPosition == "Subtitle" ? label : "", artist, meta.year, meta.genre]), config.subtitleFontSize, 500, metadataWidth)
+            let separate = combined.lines.count > 1
+            metadata[disc] = Metadata(title: block(title, config.titleFontSize, 700, metadataWidth),
+                subtitle: separate ? block(artist, config.subtitleFontSize, 500, metadataWidth, credits: true) : combined,
+                details: separate && !detail.isEmpty ? block(detail, config.subtitleFontSize, 500, metadataWidth) : nil)
+        }
+        self.metadata = metadata
+        let metadataHeight = metadata.values.map(\.height).max() ?? 0
+        var rows = [Row]()
+        var counters = [Int: Int]()
+        for track in meta.tracks {
+            let disc = track.discNumber ?? 1
+            if !track.isCoverOnly { counters[disc, default: 0] += 1 }
+            let number = counters[disc, default: 0]
+            let prefix: String
+            switch config.trackNumberStyle {
+            case 1: prefix = String(format: "%02d. ", number)
+            case 2: prefix = "\(number). "
+            case 3:
+                var remaining = number
+                var roman = ""
+                for (value, symbol) in [(1000,"M"),(900,"CM"),(500,"D"),(400,"CD"),(100,"C"),(90,"XC"),(50,"L"),(40,"XL"),(10,"X"),(9,"IX"),(5,"V"),(4,"IV"),(1,"I")] {
+                    while remaining >= value { roman += symbol; remaining -= value }
+                }
+                prefix = roman + " "
+            default: prefix = ""
+            }
+            let artist = meta.visibleTrackArtist(for: track, compilation: config.isCompilation)
+            let title = block(prefix + track.title, config.trackFontSize * PlaybackEmphasisStyle.standard.activeScale, 400, width, animated: true)
+            let suffix = block(artist.isEmpty ? "" : " - " + artist, config.trackFontSize * 0.8, 400, width, animated: true)
+            let inline = title.lines.count <= 1 && suffix.lines.count <= 1 &&
+                (title.lines.first?.width ?? 0) + (suffix.lines.first?.width ?? 0) <= width
+            rows.append(Row(title: title, artist: inline ? suffix : block(artist, config.trackFontSize * 0.8, 400, width, animated: true, credits: true), inline: inline))
+        }
+        self.rows = rows
+        var pages = [Page]()
+        var trackOverflow = width <= 0
+        var titleOverflow = false
+        var subtitleOverflow = false
+        for item in metadata.values {
+            let available = center ? 960 - 600 * config.coverScale - 40 : 920
+            titleOverflow = titleOverflow || item.title.overflows || item.height > available
+            subtitleOverflow = subtitleOverflow || item.subtitle.overflows || (item.details?.overflows ?? false) || item.height > available
+        }
+        for indices in meta.visualSections {
+            guard let first = indices.first else { continue }
+            let disc = meta.tracks[first].discNumber ?? 1
+            let hidden = meta.isHiddenTrack(at: first)
+            let chapterHeading = meta.chapter(at: first).flatMap { chapterHeadings[$0.id] }
+            let heading = (discHeadings[disc].map { $0.height + (center ? 5 : 15) } ?? 0)
+                + (chapterHeading.map { $0.height + (center ? 5 : 15) } ?? 0)
+            trackOverflow = trackOverflow || (chapterHeading?.title.overflows ?? false) || (chapterHeading?.subtitle.overflows ?? false)
+                || (discHeadings[disc]?.title.overflows ?? false) || (discHeadings[disc]?.subtitle.overflows ?? false)
+            let hiddenHeading = hidden ? block("[Hidden Tracks]", config.trackFontSize * 0.8, 400, width).height + 15 : 0
+            let available = (center ? 960 : 920 - metadataHeight - 30) - heading - hiddenHeading
+            func columnHeight(_ indices: [Int]) -> CGFloat {
+                indices.reduce(0) { $0 + rows[$1].height } + CGFloat(max(0, indices.count - 1)) * 15
+            }
+            // Prefer the existing balanced split; move the boundary only when
+            // unequal row heights need it. Track order stays left-to-right.
+            func page(_ values: [Int]) -> Page? {
+                guard values.count <= (center ? 24 : 12) else { return nil }
+                if !center { return columnHeight(values) <= available ? Page(left: values, right: []) : nil }
+                let preferred = (values.count + 1) / 2
+                let splits = (0...values.count).sorted { abs($0 - preferred) < abs($1 - preferred) }
+                for split in splits where split <= 12 && values.count - split <= 12 {
+                    let left = Array(values.prefix(split)), right = Array(values.dropFirst(split))
+                    if columnHeight(left) <= available && columnHeight(right) <= available { return Page(left: left, right: right) }
+                }
+                return nil
+            }
+            var pending = [Int]()
+            for index in indices {
+                trackOverflow = trackOverflow || rows[index].title.overflows || rows[index].artist.overflows || rows[index].height > available
+                if !pending.isEmpty && page(pending + [index]) == nil {
+                    pages.append(page(pending) ?? Page(left: pending, right: []))
+                    pending = []
+                }
+                pending.append(index)
+            }
+            if !pending.isEmpty { pages.append(page(pending) ?? Page(left: pending, right: [])) }
+        }
+        self.pages = pages
+        self.trackAreaHeight = pages.map { page in
+            [page.left, page.right].map { indices -> CGFloat in
+                guard let first = indices.first else { return 0 }
+                let heading = meta.isHiddenTrack(at: first) ? block("[Hidden Tracks]", config.trackFontSize * 0.8, 400, width).height + 15 : 0
+                let discHeading = discHeadings[meta.tracks[first].discNumber ?? 1].map { $0.height + (center ? 5 : 15) } ?? 0
+                let chapterHeading = meta.chapter(at: first).flatMap { chapterHeadings[$0.id] }.map { $0.height + (center ? 5 : 15) } ?? 0
+                return indices.reduce(heading + discHeading + chapterHeading) { $0 + rows[$1].height } + CGFloat(max(0, indices.count - 1)) * 15
+            }.max() ?? 0
+        }.max() ?? 0
+        self.titleOverflow = titleOverflow
+        self.subtitleOverflow = subtitleOverflow
+        self.trackOverflow = trackOverflow
+    }
+
+    func page(containing index: Int) -> Page { pages.first { $0.indices.contains(index) } ?? Page(left: [], right: []) }
+}
+
+// Draw the measured Core Text lines directly, including font fallback and shaped
+// glyphs. Crossfading font weights cannot change line breaks or the row's height.
+struct PlannedFrameText: View {
+    let block: FrameTextBlock
+    let color: Color
+    let scale: CGFloat
+    var centered = false
+    var progress: Double = 0
+    var emphasisScale: Double = 1
+
+    var body: some View {
+        Canvas { context, size in
+            context.withCGContext { cg in
+                cg.scaleBy(x: scale, y: scale)
+                cg.translateBy(x: 0, y: block.height / 2)
+                cg.scaleBy(x: emphasisScale, y: emphasisScale)
+                cg.translateBy(x: 0, y: -block.height / 2)
+                cg.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                cg.setFillColor(NSColor(color).cgColor)
+                var y: CGFloat = 0
+                for line in block.lines {
+                    let x = centered ? max(0, (block.width - line.width) / 2) : 0
+                    cg.textPosition = CGPoint(x: x, y: y + line.ascent)
+                    cg.setAlpha(1 - progress)
+                    CTLineDraw(line.regular, cg)
+                    cg.textPosition = CGPoint(x: x, y: y + line.ascent)
+                    cg.setAlpha(progress)
+                    CTLineDraw(line.bold, cg)
+                    y += line.height
+                }
+            }
+        }
+        .frame(width: block.width * scale, height: block.height * scale)
+        .accessibilityLabel(block.lines.map(\.text).joined(separator: " "))
+    }
+}
+
+// Keep inline credits in the same coordinate system as the title. Reserving a
+// bold, enlarged SwiftUI Text frame for each fragment leaves phantom whitespace
+// when only its drawing shrinks, and scales the two baselines independently.
+struct PlannedInlineTrackText: View {
+    let row: FrameTextLayout.Row
+    let titleColor: Color
+    let artistColor: Color
+    let scale: CGFloat
+    let progress: Double
+    let emphasisScale: Double
+
+    var body: some View {
+        Canvas { context, _ in
+            guard let title = row.title.lines.first else { return }
+            let artist = row.artist.lines.first
+            let baseline = max(title.ascent, artist?.ascent ?? 0)
+            context.withCGContext { cg in
+                cg.scaleBy(x: scale, y: scale)
+                cg.translateBy(x: 0, y: row.height / 2)
+                cg.scaleBy(x: emphasisScale, y: emphasisScale)
+                cg.translateBy(x: 0, y: -row.height / 2)
+                cg.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                let regularWidth = CGFloat(CTLineGetTypographicBounds(title.regular, nil, nil, nil))
+                let boldWidth = CGFloat(CTLineGetTypographicBounds(title.bold, nil, nil, nil))
+                let titleAdvance = regularWidth * (1 - progress) + boldWidth * progress
+                // Match both title layers to the interpolated advance. The
+                // artist follows that shared edge, without overlapping the
+                // wider layer during a weight crossfade. Shaping stays intact.
+                for (bold, alpha) in [(false, 1 - progress), (true, progress)] {
+                    let titleLine = bold ? title.bold : title.regular
+                    let width = bold ? boldWidth : regularWidth
+                    cg.setAlpha(alpha)
+                    cg.setFillColor(NSColor(titleColor).cgColor)
+                    cg.saveGState()
+                    cg.scaleBy(x: width > 0 ? titleAdvance / width : 1, y: 1)
+                    cg.textPosition = CGPoint(x: 0, y: baseline)
+                    CTLineDraw(titleLine, cg)
+                    cg.restoreGState()
+                    if let artist {
+                        cg.setFillColor(NSColor(artistColor).cgColor)
+                        cg.textPosition = CGPoint(x: titleAdvance, y: baseline)
+                        CTLineDraw(bold ? artist.bold : artist.regular, cg)
+                    }
+                }
+            }
+        }
+        .frame(width: row.title.width * scale, height: row.height * scale)
+        .accessibilityLabel((row.title.lines + row.artist.lines).map(\.text).joined())
+    }
+}
+
+// Use the same measured heading layout for pagination and drawing. Inline
+// credits share the title's baseline and start at its actual advance; the
+// full-column measurement frame must never become a gap between the two.
+struct PlannedSectionHeading: View {
+    let heading: FrameTextLayout.SectionHeading
+    let titleColor: Color
+    let subtitleColor: Color
+    let scale: CGFloat
+
+    var body: some View {
+        if heading.inline {
+            Canvas { context, _ in
+                guard let title = heading.title.lines.first, let subtitle = heading.subtitle.lines.first else { return }
+                context.withCGContext { cg in
+                    cg.scaleBy(x: scale, y: scale)
+                    cg.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                    cg.setFillColor(NSColor(titleColor).cgColor)
+                    cg.textPosition = CGPoint(x: 0, y: heading.baseline)
+                    CTLineDraw(title.regular, cg)
+                    cg.setFillColor(NSColor(subtitleColor).cgColor)
+                    cg.textPosition = CGPoint(x: title.width, y: heading.baseline)
+                    CTLineDraw(subtitle.regular, cg)
+                }
+            }
+            .frame(width: heading.title.width * scale, height: heading.height * scale)
+            .accessibilityLabel((heading.title.lines + heading.subtitle.lines).map(\.text).joined())
+        } else {
+            VStack(alignment: .leading, spacing: 4 * scale) {
+                if !heading.title.lines.isEmpty {
+                    PlannedFrameText(block: heading.title, color: titleColor, scale: scale)
+                }
+                if !heading.subtitle.lines.isEmpty {
+                    PlannedFrameText(block: heading.subtitle, color: subtitleColor, scale: scale)
+                }
+            }
+        }
+    }
+}
+
 // The SwiftUI View that represents a single frame of the video
 struct FrameView: View {
     var meta: AlbumMetadata
@@ -141,34 +549,72 @@ struct FrameView: View {
     var nextTrackIndex: Int? = nil
     var transitionProgress: Double = 0.0
     var isDiscTransition: Bool = false
+    var revealFrame: TrackRevealFrame?
     var bgColor: Color
     var scale: CGFloat
     var config: FrameViewConfig
     
+    let textLayout: FrameTextLayout
+
+    let automaticScheme: ColorExtractor.Scheme
+
+    init(meta: AlbumMetadata, coverImage: NSImage?, currentTrackIndex: Int, nextTrackIndex: Int? = nil,
+         transitionProgress: Double = 0, isDiscTransition: Bool = false, bgColor: Color, scale: CGFloat, config: FrameViewConfig, textLayout: FrameTextLayout? = nil, revealFrame: TrackRevealFrame? = nil) {
+        let reveal = revealFrame ?? meta.blankRevealFrame(at: currentTrackIndex, next: nextTrackIndex, progress: transitionProgress)
+        self.revealFrame = reveal
+        self.meta = meta; self.coverImage = coverImage; self.currentTrackIndex = reveal?.displayIndex ?? currentTrackIndex
+        self.nextTrackIndex = reveal == nil ? nextTrackIndex : nil
+        self.transitionProgress = reveal == nil ? transitionProgress : 0
+        self.isDiscTransition = isDiscTransition; self.bgColor = bgColor; self.scale = scale; self.config = config
+        self.textLayout = textLayout ?? FrameTextLayout(meta: meta, config: config)
+        self.automaticScheme = config.useCustomColors ? ColorExtractor.fallback : (ColorExtractor.recommendedSchemes(from: coverImage).first ?? ColorExtractor.fallback)
+    }
+
     func colorForDisc(_ disc: Int?) -> Color {
-        guard let disc = disc else { return config.useCustomColors ? Color(red: config.bgR, green: config.bgG, blue: config.bgB) : bgColor }
+        guard let disc = disc else { return config.useCustomColors ? Color(red: config.bgR, green: config.bgG, blue: config.bgB) : Color(cgColor: automaticScheme.background.cgColor) }
         let dKey = String(disc)
-        if config.useCustomColors, let overrideBg = meta.discBgColors?[dKey], overrideBg.count >= 3 {
+        if config.useCustomColors, !meta.hasChapterGrouping, Set(meta.tracks.map { $0.discNumber ?? 1 }).count > 1,
+           let overrideBg = AlbumMetadata.validColor(meta.discBgColors?[dKey]) {
             return Color(red: overrideBg[0], green: overrideBg[1], blue: overrideBg[2])
         }
-        return config.useCustomColors ? Color(red: config.bgR, green: config.bgG, blue: config.bgB) : bgColor
+        return config.useCustomColors ? Color(red: config.bgR, green: config.bgG, blue: config.bgB) : Color(cgColor: automaticScheme.background.cgColor)
     }
     
     var effectiveBgColor: Color {
-        if let overrideBg = meta.overrideBgColor, overrideBg.count >= 3 {
-            return Color(red: overrideBg[0], green: overrideBg[1], blue: overrideBg[2])
+        blendedTrackColor(text: false)
+    }
+
+    func colorForTrack(_ index: Int, text: Bool) -> Color {
+        let chapter = meta.chapter(at: index)
+        if config.useCustomColors, meta.separateChapterColors,
+           let rgb = AlbumMetadata.validColor(text ? chapter?.textColor : chapter?.backgroundColor) {
+            return Color(red: rgb[0], green: rgb[1], blue: rgb[2])
         }
-        let discNum = (currentTrackIndex >= 0 && currentTrackIndex < meta.tracks.count) ? meta.tracks[currentTrackIndex].discNumber : nil
-        return colorForDisc(discNum)
+        if config.useCustomColors, let rgb = AlbumMetadata.validColor(text ? meta.overrideTextColor : meta.overrideBgColor) {
+            return Color(red: rgb[0], green: rgb[1], blue: rgb[2])
+        }
+        let disc = meta.tracks.indices.contains(index) ? (meta.tracks[index].discNumber ?? 1) : 1
+        return text ? colorForTextDisc(disc) : colorForDisc(disc)
+    }
+
+    private func blendedTrackColor(text: Bool) -> Color {
+        if let reveal = revealFrame {
+            return blendColors(colorForTrack(reveal.outgoing, text: text),
+                               colorForTrack(reveal.incoming, text: text), progress: reveal.colorProgress)
+        }
+        let color = colorForTrack(currentTrackIndex, text: text)
+        guard let next = nextTrackIndex, meta.tracks.indices.contains(next), transitionProgress > 0 else { return color }
+        return blendColors(color, colorForTrack(next, text: text), progress: min(1, max(0, transitionProgress)))
     }
     
     private func colorForTextDisc(_ disc: Int?) -> Color {
-        guard let disc = disc else { return config.useCustomColors ? Color(red: config.textR, green: config.textG, blue: config.textB) : Color(NSColor.labelColor) }
+        guard let disc = disc else { return config.useCustomColors ? Color(red: config.textR, green: config.textG, blue: config.textB) : Color(cgColor: automaticScheme.text.cgColor) }
         let dKey = String(disc)
-        if config.useCustomColors, let overrideText = meta.discTextColors?[dKey], overrideText.count >= 3 {
+        if config.useCustomColors, !meta.hasChapterGrouping, Set(meta.tracks.map { $0.discNumber ?? 1 }).count > 1,
+           let overrideText = AlbumMetadata.validColor(meta.discTextColors?[dKey]) {
             return Color(red: overrideText[0], green: overrideText[1], blue: overrideText[2])
         }
-        return config.useCustomColors ? Color(red: config.textR, green: config.textG, blue: config.textB) : Color(NSColor.labelColor)
+        return config.useCustomColors ? Color(red: config.textR, green: config.textG, blue: config.textB) : Color(cgColor: automaticScheme.text.cgColor)
     }
     
     private func blendColors(_ c1: Color, _ c2: Color, progress: Double) -> Color {
@@ -182,22 +628,26 @@ struct FrameView: View {
     }
     
     private var effectiveTextColor: Color {
-        if let overrideText = meta.overrideTextColor, overrideText.count >= 3 {
-            return Color(red: overrideText[0], green: overrideText[1], blue: overrideText[2])
-        }
-        
-        let track = (currentTrackIndex >= 0 && currentTrackIndex < meta.tracks.count) ? meta.tracks[currentTrackIndex] : nil
-        let c1 = colorForTextDisc(track?.discNumber ?? 1)
-        
-        if isDiscTransition {
-            let nextTrack = (nextTrackIndex != nil && nextTrackIndex! >= 0 && nextTrackIndex! < meta.tracks.count) ? meta.tracks[nextTrackIndex!] : nil
-            let c2 = colorForTextDisc(nextTrack?.discNumber ?? 1)
-            return blendColors(c1, c2, progress: transitionProgress)
-        }
-        
-        return c1
+        blendedTrackColor(text: true)
     }
     
+    var contentOpacity: Double {
+        if let revealFrame { return revealFrame.opacity }
+        let blank = meta.tracks.indices.contains(currentTrackIndex) && meta.tracks[currentTrackIndex].isCoverOnly
+        guard let next = nextTrackIndex, meta.tracks.indices.contains(next) else { return blank ? 0 : 1 }
+        let nextBlank = meta.tracks[next].isCoverOnly
+        let t = transitionProgress * transitionProgress * (3 - 2 * transitionProgress)
+        return (blank ? 0 : 1) * (1 - t) + (nextBlank ? 0 : 1) * t
+    }
+
+    private var contentTrackIndex: Int {
+        if meta.tracks.indices.contains(currentTrackIndex), meta.tracks[currentTrackIndex].isCoverOnly,
+           let next = nextTrackIndex, meta.tracks.indices.contains(next), !meta.tracks[next].isCoverOnly {
+            return next
+        }
+        return currentTrackIndex
+    }
+
     private var transitionOpacity: Double {
         if !isDiscTransition { return 1.0 }
         if transitionProgress < 0.33 {
@@ -210,14 +660,10 @@ struct FrameView: View {
     }
     
     private var effectiveDiscStr: String? {
-        if let explicit = meta.discTitle { return explicit }
-        let uniqueDiscs = Array(Set(meta.tracks.compactMap { $0.discNumber }))
-        if uniqueDiscs.count > 1 {
-            let displayIndex = (isDiscTransition && transitionProgress > 0.5 && nextTrackIndex != nil) ? nextTrackIndex! : currentTrackIndex
-            let track = (displayIndex >= 0 && displayIndex < meta.tracks.count) ? meta.tracks[displayIndex] : nil
-            return "Disc \(track?.discNumber ?? 1)"
-        }
-        return nil
+        let index = (isDiscTransition && transitionProgress > 0.5 ? nextTrackIndex : nil) ?? currentTrackIndex
+        guard meta.tracks.indices.contains(index) else { return nil }
+        let label = meta.discLabel(for: meta.tracks[index].discNumber ?? 1)
+        return label.isEmpty ? nil : label
     }
     
     private func intToRoman(_ number: Int) -> String {
@@ -239,7 +685,9 @@ struct FrameView: View {
     
     private func formattedTitle(for track: Track, index: Int) -> String {
         let baseTitle = track.title
-        let trackIndex = index + 1
+        let trackIndex = meta.tracks.prefix(index + 1).filter {
+            ($0.discNumber ?? 1) == (track.discNumber ?? 1) && !$0.isCoverOnly
+        }.count
         var safeTitle = ""
         switch config.trackNumberStyle {
         case 1: safeTitle = String(format: "%02d. %@", trackIndex, baseTitle)
@@ -248,19 +696,12 @@ struct FrameView: View {
         default: safeTitle = baseTitle
         }
         
-        let maxLength = 80
-        if safeTitle.count > maxLength {
-            return String(safeTitle.prefix(maxLength)) + "..."
-        }
         return safeTitle
     }
     
     private func formattedArtistSuffix(for track: Track) -> String {
-        let shouldShowArtist = (config.isCompilation && track.artist != nil) || (!config.isCompilation && track.artist != nil && !(track.artist?.isEmpty ?? true) && track.artist != meta.artist)
-        if shouldShowArtist, let artistStr = track.artist {
-            return " - " + artistStr
-        }
-        return ""
+        let artist = meta.visibleTrackArtist(for: track, compilation: config.isCompilation)
+        return artist.isEmpty ? "" : " - " + artist
     }
     
     private func effectiveFontFamilyName() -> String {
@@ -278,55 +719,25 @@ struct FrameView: View {
     }
     
     private func dynamicNSFont(size: CGFloat, weight: Double) -> NSFont {
-        let familyName = effectiveFontFamilyName()
-        var attributes: [CFString: Any] = [:]
-        
-        if familyName != "System" && !familyName.isEmpty {
-            attributes[kCTFontNameAttribute] = familyName as CFString
-            attributes[kCTFontVariationAttribute] = [2003265652: weight]
-        } else {
-            let normalizedWeight = (weight - 400.0) / 300.0 * 0.4
-            let nsWeight = NSFont.Weight(rawValue: normalizedWeight)
-            let sysFont = NSFont.systemFont(ofSize: size, weight: nsWeight)
-            attributes[kCTFontNameAttribute] = sysFont.fontName as CFString
-        }
-        
-        if let langCode = cjkLanguageCode {
-            attributes[kCTLanguageAttributeName] = langCode as CFString
-        }
-        
-        let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-        return CTFontCreateWithFontDescriptor(descriptor, size, nil) as NSFont
+        RenderTypography.font(family: effectiveFontFamilyName(), size: size, weight: weight)
     }
     
     private func dynamicFont(size: CGFloat, weight: Double) -> Font {
         return Font(dynamicNSFont(size: size, weight: weight))
     }
     
-    private func trackStyle(for index: Int) -> (scale: Double, opacity: Double, weight: Double) {
-        let t = transitionProgress * transitionProgress * (3.0 - 2.0 * transitionProgress)
-        var scaleMult = 1.0
-        var opacity = 0.5
-        var weight = 400.0 // Regular
-        
-        if let next = nextTrackIndex, transitionProgress > 0 {
-            if index == currentTrackIndex {
-                scaleMult = 1.2 - (0.2 * t)
-                opacity = 1.0 - (0.5 * t)
-                weight = 700.0 - (300.0 * t)
-            } else if index == next {
-                scaleMult = 1.0 + (0.2 * t)
-                opacity = 0.5 + (0.5 * t)
-                weight = 400.0 + (300.0 * t)
-            }
-        } else {
-            if index == currentTrackIndex {
-                scaleMult = 1.2
-                opacity = 1.0
-                weight = 700.0 // Bold
-            }
-        }
-        return (scaleMult, opacity, weight)
+    private func readableTextOpacity(_ preferred: Double) -> Double {
+        guard let text = ColorExtractor.RGB(NSColor(effectiveTextColor).cgColor),
+              let background = ColorExtractor.RGB(NSColor(effectiveBgColor).cgColor) else { return preferred }
+        return ColorExtractor.readableOpacity(text: text, background: background, preferred: preferred)
+    }
+
+    func trackStyle(for index: Int) -> PlaybackEmphasisStyle.State {
+        let style = PlaybackEmphasisStyle.standard
+        let validNext = nextTrackIndex.flatMap { meta.tracks.indices.contains($0) ? $0 : nil }
+        return style.state(isCurrent: index == currentTrackIndex, isNext: index == validNext,
+            transitionProgress: validNext == nil ? 0 : transitionProgress,
+            readableIdleOpacity: readableTextOpacity(style.idleOpacity))
     }
     
     var alignment: VerticalAlignment {
@@ -340,19 +751,8 @@ struct FrameView: View {
     
     var body: some View {
         let isCenter = config.layoutMode == "Center"
-        let track = (currentTrackIndex >= 0 && currentTrackIndex < meta.tracks.count) ? meta.tracks[currentTrackIndex] : nil
-        let nextTrack = (nextTrackIndex != nil && nextTrackIndex! >= 0 && nextTrackIndex! < meta.tracks.count) ? meta.tracks[nextTrackIndex!] : nil
-        
         ZStack {
-            if isDiscTransition, let t1 = track, let t2 = nextTrack {
-                // Background color linearly crossfades over the entire transition
-                ZStack {
-                    colorForDisc(t1.discNumber).opacity(1.0 - transitionProgress)
-                    colorForDisc(t2.discNumber).opacity(transitionProgress)
-                }.edgesIgnoringSafeArea(.all)
-            } else {
-                effectiveBgColor.edgesIgnoringSafeArea(.all)
-            }
+            effectiveBgColor.edgesIgnoringSafeArea(.all)
             
             // Text opacity: Always 1.0, elements crossfade their opacities natively
             let textOpacity = 1.0
@@ -364,19 +764,9 @@ struct FrameView: View {
                         HStack(alignment: .center, spacing: 40 * scale) {
                             
                             VStack(alignment: .leading, spacing: 20 * scale) {
-                                let labelPos = meta.overrideDiscLabelPosition ?? config.discLabelPosition
-                                let showDiscText = (effectiveDiscStr != nil && labelPos == "Above Tracks")
-                                if showDiscText {
-                                    Text(effectiveDiscStr ?? "")
-                                        .font(.custom(effectiveFontFamilyName(), size: CGFloat(config.trackFontSize * 1.0) * scale).weight(.bold))
-                                        .foregroundColor(effectiveTextColor)
-                                        .padding(.bottom, -15 * scale)
-                                        .opacity(transitionOpacity)
-                                }
-                                
                                 trackListBlock(startIndex: 0, endIndex: -1, isCenter: true, forceLeft: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.frame(maxWidth: .infinity, alignment: .leading).opacity(contentOpacity)
                             
                             VStack(spacing: 40 * scale) {
                                 if config.metadataPosition == "Top" {
@@ -403,19 +793,9 @@ struct FrameView: View {
                             .frame(width: 600 * scale * max(1.0, config.coverScale))
                             
                             VStack(alignment: .leading, spacing: 20 * scale) {
-                                let labelPos = meta.overrideDiscLabelPosition ?? config.discLabelPosition
-                                let showDiscText = (effectiveDiscStr != nil && labelPos == "Above Tracks")
-                                if showDiscText {
-                                    Text(effectiveDiscStr ?? "")
-                                        .font(.custom(effectiveFontFamilyName(), size: CGFloat(config.trackFontSize * 1.0) * scale).weight(.bold))
-                                        .foregroundColor(effectiveTextColor)
-                                        .padding(.bottom, -15 * scale)
-                                        .opacity(transitionOpacity)
-                                }
-                                
                                 trackListBlock(startIndex: 0, endIndex: -1, isCenter: true, forceRight: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.frame(maxWidth: .infinity, alignment: .leading).opacity(contentOpacity)
                         }
                         .padding(.horizontal, 60 * scale)
                         
@@ -423,7 +803,7 @@ struct FrameView: View {
                     }
                     .padding(.vertical, 60 * scale)
                 } else {
-                    HStack(alignment: alignment, spacing: 80 * scale) {
+                    HStack(alignment: alignment, spacing: 40 * scale) {
                         if config.layoutMode == "Right" {
                             textContent.frame(maxWidth: .infinity, alignment: .leading)
                             coverContent
@@ -454,38 +834,23 @@ struct FrameView: View {
                     .opacity(transitionProgress)
             }
         }
+        .frame(height: textLayout.metadataHeight * scale, alignment: .top)
     }
     
     @ViewBuilder
     func metadataBlockForTrack(_ trackIndex: Int) -> some View {
         let isCenter = config.layoutMode == "Center"
-        VStack(alignment: isCenter ? .center : .leading, spacing: 10 * scale) {
-            let labelPos = meta.overrideDiscLabelPosition ?? config.discLabelPosition
-            let uniqueDiscs = Array(Set(meta.tracks.compactMap { $0.discNumber }))
-            
-            let track = (trackIndex >= 0 && trackIndex < meta.tracks.count) ? meta.tracks[trackIndex] : nil
-            let autoDiscStr = "Disc \(track?.discNumber ?? 1)"
-            
-            let discStr = meta.discTitle ?? (uniqueDiscs.count > 1 ? autoDiscStr : "")
-            let showDiscText = (labelPos != "Hidden" && (meta.discTitle != nil || uniqueDiscs.count > 1))
-            
-            let displayTitle = (showDiscText && labelPos == "Right of Title") ? "\(meta.title) (\(discStr))" :
-                               (showDiscText && labelPos == "Left of Title") ? "(\(discStr)) \(meta.title)" :
-                               meta.title
-            
-            Text(displayTitle)
-                .font(.custom(effectiveFontFamilyName(), size: CGFloat(config.titleFontSize) * scale).weight(.bold))
-                .foregroundColor(effectiveTextColor)
-                .lineLimit(2)
-                .multilineTextAlignment(isCenter ? .center : .leading)
-            
-            let displayArtist = config.isCompilation ? "Various Artists" : meta.artist
-            let subtitleBase = "\(displayArtist) • \(meta.year) • \(meta.genre)"
-            let displaySubtitle = (showDiscText && labelPos == "Subtitle") ? "\(discStr) • \(subtitleBase)" : subtitleBase
-            
-            Text(displaySubtitle)
-                .font(.custom(effectiveFontFamilyName(), size: CGFloat(config.subtitleFontSize) * scale).weight(.medium))
-                .foregroundColor(effectiveTextColor.opacity(0.7))
+        let disc = meta.tracks.indices.contains(trackIndex) ? (meta.tracks[trackIndex].discNumber ?? 1) : 1
+        if let item = textLayout.metadata[disc] {
+            VStack(alignment: isCenter ? .center : .leading, spacing: 0) {
+                PlannedFrameText(block: item.title, color: effectiveTextColor, scale: scale, centered: isCenter)
+                if item.title.height > 0 && item.subtitle.height > 0 { Spacer().frame(height: 10 * scale) }
+                PlannedFrameText(block: item.subtitle, color: effectiveTextColor.opacity(readableTextOpacity(0.7)), scale: scale, centered: isCenter)
+                if let details = item.details {
+                    Spacer().frame(height: 8 * scale)
+                    PlannedFrameText(block: details, color: effectiveTextColor.opacity(readableTextOpacity(0.7)), scale: scale, centered: isCenter)
+                }
+            }
         }
     }
     
@@ -521,137 +886,113 @@ struct FrameView: View {
     
     @ViewBuilder
     var textContent: some View {
-        let labelPos = meta.overrideDiscLabelPosition ?? config.discLabelPosition
-        let showDiscText = (effectiveDiscStr != nil && labelPos == "Above Tracks")
-        
-        VStack(alignment: .leading, spacing: 30 * scale) {
+        let split = config.verticalAlignment == "Split"
+        VStack(alignment: .leading, spacing: (split ? 15 : 30) * scale) {
             if config.metadataPosition == "Top" {
                 metadataBlock
-                if config.verticalAlignment == "Split" { Spacer() }
-                if showDiscText {
-                    Text(effectiveDiscStr ?? "")
-                        .font(.custom(effectiveFontFamilyName(), size: CGFloat(config.trackFontSize * 1.0) * scale).weight(.bold))
-                        .foregroundColor(effectiveTextColor)
-                        .padding(.bottom, -15 * scale)
-                        .opacity(transitionOpacity)
-                }
-                trackListBlock(startIndex: 0, endIndex: -1, isCenter: false)
+                if split { Spacer(minLength: 0) }
+                sideTrackColumn
             } else {
-                if showDiscText {
-                    Text(effectiveDiscStr ?? "")
-                        .font(.custom(effectiveFontFamilyName(), size: CGFloat(config.trackFontSize * 1.0) * scale).weight(.bold))
-                        .foregroundColor(effectiveTextColor)
-                        .padding(.bottom, -15 * scale)
-                        .opacity(transitionOpacity)
-                }
-                trackListBlock(startIndex: 0, endIndex: -1, isCenter: false)
-                if config.verticalAlignment == "Split" { Spacer() }
+                sideTrackColumn
+                if split { Spacer(minLength: 0) }
                 metadataBlock
             }
         }
     }
-    
-    private func indicesForDisc(_ discNumber: Int) -> [Int] {
-        return meta.tracks.enumerated().filter { ($0.element.discNumber ?? 1) == discNumber }.map { $0.offset }
+
+    private var sideTrackColumn: some View {
+        trackListBlock(startIndex: 0, endIndex: -1, isCenter: false)
+            .opacity(contentOpacity)
     }
-    
+
     @ViewBuilder
     private func trackListBlock(startIndex: Int, endIndex: Int, isCenter: Bool, forceLeft: Bool = false, forceRight: Bool = false) -> some View {
-        ZStack(alignment: .topLeading) {
-            let maxTracks = isCenter ? 24 : 12
-            
-            let displayIndex = (isDiscTransition && transitionProgress > 0.5 && nextTrackIndex != nil) ? nextTrackIndex! : currentTrackIndex
-            let displayDisc = (displayIndex >= 0 && displayIndex < meta.tracks.count) ? (meta.tracks[displayIndex].discNumber ?? 1) : 1
-            
-            let indices = indicesForDisc(displayDisc)
-            
-            let currentPageIndex = indices.firstIndex(of: currentTrackIndex) ?? 0
-            let nextPageIndex = indices.firstIndex(of: nextTrackIndex ?? currentTrackIndex) ?? currentPageIndex
-            
-            let currentPage = currentPageIndex / maxTracks
-            let nextPage = nextPageIndex / maxTracks
-            
-            let isPageTurn = (!isDiscTransition && currentPage != nextPage)
-            
-            let start1 = currentPage * maxTracks
-            let end1 = min(start1 + maxTracks, indices.count)
-            let pageIndices1 = Array(indices[start1..<end1])
-            
-            renderTrackGroup(indices: pageIndices1, isCenter: isCenter, forceLeft: forceLeft, forceRight: forceRight)
-                .opacity(isDiscTransition ? transitionOpacity : (isPageTurn ? 1.0 - transitionProgress : 1.0))
-            
+        let pageAlignment: Alignment = {
+            switch config.verticalAlignment {
+            case "Top": return .topLeading
+            case "Bottom": return .bottomLeading
+            case "Split": return config.metadataPosition == "Top" ? .bottomLeading : .topLeading
+            default: return .leading
+            }
+        }()
+        ZStack(alignment: pageAlignment) {
+            let displayIndex = (isDiscTransition && transitionProgress > 0.5) ? (nextTrackIndex ?? currentTrackIndex) : contentTrackIndex
+            let currentPage = textLayout.page(containing: displayIndex)
+            let nextPage = textLayout.page(containing: nextTrackIndex ?? displayIndex)
+            let touchesBlank = meta.tracks.indices.contains(currentTrackIndex) && meta.tracks[currentTrackIndex].isCoverOnly || nextTrackIndex.map { meta.tracks.indices.contains($0) && meta.tracks[$0].isCoverOnly } == true
+            let isPageTurn = !touchesBlank && !isDiscTransition && !nextPage.indices.isEmpty && currentPage.indices != nextPage.indices
+            renderTrackGroup(page: currentPage, isCenter: isCenter, forceLeft: forceLeft, forceRight: forceRight)
+                .opacity(isDiscTransition ? transitionOpacity : (isPageTurn ? 1 - transitionProgress : 1))
             if isPageTurn {
-                let start2 = nextPage * maxTracks
-                let end2 = min(start2 + maxTracks, indices.count)
-                let pageIndices2 = Array(indices[start2..<end2])
-                
-                renderTrackGroup(indices: pageIndices2, isCenter: isCenter, forceLeft: forceLeft, forceRight: forceRight)
+                renderTrackGroup(page: nextPage, isCenter: isCenter, forceLeft: forceLeft, forceRight: forceRight)
                     .opacity(transitionProgress)
             }
         }
+        .frame(height: textLayout.trackAreaHeight * scale, alignment: pageAlignment)
     }
-    
+
     @ViewBuilder
-    private func renderTrackGroup(indices: [Int], isCenter: Bool, forceLeft: Bool, forceRight: Bool) -> some View {
-        if isCenter {
-            let total = indices.count
-            let leftCount = (total + 1) / 2
-            let leftIndices = Array(indices[0..<leftCount])
-            let rightIndices = Array(indices[leftCount..<total])
-            
-            if forceLeft {
-                VStack(alignment: .leading, spacing: 15 * scale) {
-                    ForEach(leftIndices, id: \.self) { i in
-                        singleTrackRow(index: i, isCenter: isCenter)
-                    }
-                }
-            } else if forceRight {
-                VStack(alignment: .leading, spacing: 15 * scale) {
-                    ForEach(rightIndices, id: \.self) { i in
-                        singleTrackRow(index: i, isCenter: isCenter)
-                    }
-                }
+    private func renderTrackGroup(page: FrameTextLayout.Page, isCenter: Bool, forceLeft: Bool, forceRight: Bool) -> some View {
+        let indices = isCenter ? (forceRight ? page.right : page.left) : page.indices
+        VStack(alignment: .leading, spacing: (isCenter ? 5 : 15) * scale) {
+            // A heading belongs to this page, not to the fixed-height paging
+            // container. It must follow short pages and crossfade with them.
+            if let first = indices.first,
+               let heading = textLayout.discHeadings[meta.tracks[first].discNumber ?? 1] {
+                PlannedSectionHeading(heading: heading, titleColor: effectiveTextColor,
+                    subtitleColor: effectiveTextColor.opacity(readableTextOpacity(0.7)), scale: scale)
             }
-        } else {
+            if let first = indices.first, let chapter = meta.chapter(at: first),
+               let heading = textLayout.chapterHeadings[chapter.id] {
+                PlannedSectionHeading(heading: heading, titleColor: effectiveTextColor,
+                    subtitleColor: effectiveTextColor.opacity(readableTextOpacity(0.7)), scale: scale)
+            }
             VStack(alignment: .leading, spacing: 15 * scale) {
+                hiddenSectionHeading(indices: indices)
                 ForEach(indices, id: \.self) { i in
                     singleTrackRow(index: i, isCenter: isCenter)
                 }
             }
         }
+        .frame(width: textLayout.trackWidth * scale, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
     
     @ViewBuilder
+    private func hiddenSectionHeading(indices: [Int]) -> some View {
+        if let first = indices.first, meta.isHiddenTrack(at: first) {
+            Text("[Hidden Tracks]")
+                .font(dynamicFont(size: CGFloat(config.trackFontSize * 0.8) * scale, weight: 400))
+                .foregroundColor(effectiveTextColor.opacity(readableTextOpacity(0.65)))
+        }
+    }
+
+    @ViewBuilder
     private func singleTrackRow(index i: Int, isCenter: Bool) -> some View {
-        let track = meta.tracks[i]
-        let displayTitle = formattedTitle(for: track, index: i)
+        let row = textLayout.rows[i]
         let style = trackStyle(for: i)
-        let rawProgress = (style.weight - 400.0) / 300.0
-        let artistSuffix = formattedArtistSuffix(for: track)
-        
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            KeynoteTransitionText(
-                text: displayTitle,
-                transitionProgress: rawProgress,
-                regularFont: dynamicNSFont(size: CGFloat(config.trackFontSize * 1.2) * scale, weight: 400.0),
-                boldFont: dynamicNSFont(size: CGFloat(config.trackFontSize * 1.2) * scale, weight: 700.0),
-                color: effectiveTextColor.opacity(style.opacity)
-            )
-            
-            if !artistSuffix.isEmpty {
-                KeynoteTransitionText(
-                    text: artistSuffix,
-                    transitionProgress: rawProgress,
-                    regularFont: dynamicNSFont(size: CGFloat(config.trackFontSize * 0.8) * scale, weight: 400.0),
-                    boldFont: dynamicNSFont(size: CGFloat(config.trackFontSize * 0.8) * scale, weight: 700.0),
-                    color: effectiveTextColor.opacity(style.opacity * 0.8)
-                )
+        let progress = style.emphasis
+        Group {
+            if row.inline {
+                PlannedInlineTrackText(row: row,
+                    titleColor: effectiveTextColor.opacity(style.opacity),
+                    artistColor: effectiveTextColor.opacity(style.opacity * PlaybackEmphasisStyle.standard.artistOpacityMultiplier),
+                    scale: scale, progress: progress, emphasisScale: style.scale / PlaybackEmphasisStyle.standard.activeScale)
+            } else {
+                VStack(alignment: .leading, spacing: 4 * scale) {
+                    PlannedFrameText(block: row.title, color: effectiveTextColor.opacity(style.opacity), scale: scale,
+                        progress: progress, emphasisScale: style.scale / PlaybackEmphasisStyle.standard.activeScale)
+                    if !row.artist.lines.isEmpty {
+                        PlannedFrameText(block: row.artist, color: effectiveTextColor.opacity(style.opacity * PlaybackEmphasisStyle.standard.artistOpacityMultiplier), scale: scale,
+                            progress: progress, emphasisScale: style.scale / PlaybackEmphasisStyle.standard.activeScale)
+                    }
+                }
             }
         }
-        .lineLimit(1)
+        .frame(width: textLayout.trackWidth * scale, height: row.height * scale, alignment: .leading)
         .drawingGroup()
-        .scaleEffect(style.scale / 1.2, anchor: .leading)
     }
+
 }
 
 // MARK: - Keynote "Magic Move" Text Component
@@ -661,6 +1002,7 @@ struct KeynoteTransitionText: View {
     let regularFont: NSFont
     let boldFont: NSFont
     let color: Color
+    var scaleFactor: CGFloat = 1.0
     
     struct CharLayout {
         let id: Int
@@ -702,6 +1044,10 @@ struct KeynoteTransitionText: View {
                         cgContext.translateBy(x: 0, y: size.height)
                         cgContext.scaleBy(x: 1.0, y: -1.0)
                         
+                        cgContext.translateBy(x: 0, y: size.height / 2)
+                        cgContext.scaleBy(x: scaleFactor, y: scaleFactor)
+                        cgContext.translateBy(x: 0, y: -size.height / 2)
+
                         let baselineY = -boldFont.descender
                         
                         for item in items {
@@ -712,18 +1058,18 @@ struct KeynoteTransitionText: View {
                                 .foregroundColor: nsColor.withAlphaComponent(regAlpha)
                             ]
                             let regAttrString = NSAttributedString(string: item.char, attributes: regAttrs)
-                            let regLine = CTLineCreateWithAttributedString(regAttrString)
+                            let charRegLine = CTLineCreateWithAttributedString(regAttrString)
                             cgContext.textPosition = CGPoint(x: currentX, y: baselineY)
-                            CTLineDraw(regLine, cgContext)
+                            CTLineDraw(charRegLine, cgContext)
                             
                             let boldAttrs: [NSAttributedString.Key: Any] = [
                                 .font: boldFont,
                                 .foregroundColor: nsColor.withAlphaComponent(boldAlpha)
                             ]
                             let boldAttrString = NSAttributedString(string: item.char, attributes: boldAttrs)
-                            let boldLine = CTLineCreateWithAttributedString(boldAttrString)
+                            let charBoldLine = CTLineCreateWithAttributedString(boldAttrString)
                             cgContext.textPosition = CGPoint(x: currentX, y: baselineY)
-                            CTLineDraw(boldLine, cgContext)
+                            CTLineDraw(charBoldLine, cgContext)
                         }
                     }
                 }
@@ -774,13 +1120,13 @@ struct LiveFrameView: View {
     @AppStorage("verticalAlignment") private var verticalAlignment = "Center"
     @AppStorage("metadataPosition") private var metadataPosition = "Top"
     @AppStorage("isCompilation") private var isCompilation = false
-    @AppStorage("trackNumberStyle") private var trackNumberStyle = 1
+    @AppStorage("trackNumberStyle") private var trackNumberStyle = 0
     @AppStorage("coverScale") private var coverScale: Double = 1.0
     @AppStorage("fontFamily") private var fontFamily = "Lexend"
     @AppStorage("customFontName") private var customFontName = ""
-    @AppStorage("titleFontSize") private var titleFontSize: Double = 60.0
-    @AppStorage("subtitleFontSize") private var subtitleFontSize: Double = 40.0
-    @AppStorage("trackFontSize") private var trackFontSize: Double = 35.0
+    @AppStorage("titleFontSize") private var titleFontSize: Double = 64.0
+    @AppStorage("subtitleFontSize") private var subtitleFontSize: Double = 20.0
+    @AppStorage("trackFontSize") private var trackFontSize: Double = 24.0
     @AppStorage("useCustomColors") private var useCustomColors = false
     @AppStorage("customBgColorR") private var customBgColorR = 0.2
     @AppStorage("customBgColorG") private var customBgColorG = 0.2

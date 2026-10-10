@@ -1,284 +1,389 @@
 import Foundation
 
-class MetadataFetcher {
-    
-    static let userAgent = "MusicVideoMacApp/1.0 ( https://github.com/cgga )"
-    
-    static func fetchMetadata(for directory: URL?, searchTerm: String, completion: @escaping (AlbumMetadata?) -> Void) {
-        // Step 0: Find the first supported audio file to extract embedded tags
-        var firstAudioFile: URL? = nil
-        if let dir = directory, searchTerm.isEmpty {
-            let fm = FileManager.default
-            if let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]) {
-                for case let file as URL in enumerator {
-                    let ext = file.pathExtension.lowercased()
-                    if ["mp3", "flac", "m4a", "alac", "wav", "aiff", "ogg"].contains(ext) {
-                        firstAudioFile = file
-                        break
-                    }
-                }
+private actor MusicBrainzRequestGate {
+    private var nextRequest = ContinuousClock.now
+    func wait() async throws {
+        while true {
+            try Task.checkCancellation()
+            let now = ContinuousClock.now
+            if now >= nextRequest {
+                nextRequest = now.advanced(by: .milliseconds(1100))
+                return
             }
-        }
-        
-        if let audioFile = firstAudioFile {
-            AudioTagReader.readTags(from: audioFile) { tags in
-                self.processHeuristicsAndFetch(directory: directory, searchTerm: searchTerm, embeddedTags: tags, completion: completion)
-            }
-        } else {
-            self.processHeuristicsAndFetch(directory: directory, searchTerm: searchTerm, embeddedTags: nil, completion: completion)
+            try await ContinuousClock().sleep(until: nextRequest)
         }
     }
-    
-    private static func processHeuristicsAndFetch(directory: URL?, searchTerm: String, embeddedTags: ExtractedTags?, completion: @escaping (AlbumMetadata?) -> Void) {
-        var baseMeta = AlbumMetadata()
-        var localCoverURL: URL? = embeddedTags?.artworkURL // Embedded artwork has highest priority!
-        
-        // 1. Try to extract from folder or parent folder
-        if let dir = directory, searchTerm.isEmpty {
-            let folderName = dir.lastPathComponent
-            let parentFolderName = dir.deletingLastPathComponent().lastPathComponent
-            
-            func extractFrom(name: String) -> Bool {
+}
+
+/// Best-effort public-page metadata for files carrying Bandcamp provenance.
+/// No audio downloads, login, JavaScript execution or undocumented API calls.
+enum BandcampMetadata {
+    private static let requestGate = MusicBrainzRequestGate()
+    static func sourceURL(in text: String) -> URL? {
+        captures(#"https?://[A-Za-z0-9-]+\.bandcamp\.com(?=[/\s<>\"']|$)(?:/[^\s<>\"']*)?"#, in: text)
+            .compactMap { URL(string: $0[0]) }.compactMap(validatedURL).first
+    }
+
+    static func validatedURL(_ url: URL) -> URL? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
+              let host = parts.host?.lowercased(), host.hasSuffix(".bandcamp.com"),
+              host.split(separator: ".").count == 3,
+              parts.user == nil, parts.password == nil, parts.port == nil else { return nil }
+        parts.scheme = "https"
+        parts.query = nil
+        parts.fragment = nil
+        return parts.url
+    }
+
+    static func fetch(baseMeta: AlbumMetadata, load: MetadataFetcher.Loader) async -> AlbumMetadata? {
+        let sources = Set(baseMeta.tracks.compactMap(\.bandcampURL).compactMap(validatedURL))
+        // Mixed provenance may be a custom compilation; never guess its album.
+        guard sources.count == 1, let source = sources.first,
+              !MetadataFetcher.isMissing(baseMeta.title) else { return nil }
+
+        if source.path.hasPrefix("/album/"), let html = await page(source, load: load),
+           let result = parseAlbum(html, base: baseMeta) { return result }
+
+        let catalog = URL(string: "https://\(source.host!)/music")!
+        if let html = await page(catalog, load: load),
+           let albumURL = catalogAlbumURL(html, baseURL: catalog, title: baseMeta.title),
+           let albumHTML = await page(albumURL, load: load),
+           let result = parseAlbum(albumHTML, base: baseMeta) { return result }
+
+        // An old tag is a provenance hint even if the artist moved or the link died.
+        // Public search is best effort; 403/CAPTCHA/rate limits are not bypassed.
+        guard !Task.isCancelled, !MetadataFetcher.isMissing(baseMeta.artist) else { return nil }
+        var search = URLComponents(string: "https://bandcamp.com/search")!
+        search.queryItems = [URLQueryItem(name: "q", value: "\(baseMeta.artist) \(baseMeta.title)"),
+                             URLQueryItem(name: "item_type", value: "a")]
+        guard let searchURL = search.url, let html = await page(searchURL, load: load) else { return nil }
+        var visited = Set<URL>()
+        let candidates = captures(#"href\s*=\s*["'](https?://[^"']+/album/[^"']+)["']"#, in: html)
+            .compactMap { URL(string: decodeEntities($0[1])) }.compactMap(validatedURL)
+            .filter { visited.insert($0).inserted }.prefix(3)
+        for url in candidates {
+            guard !Task.isCancelled else { return nil }
+            if let albumHTML = await page(url, load: load),
+               let result = parseAlbum(albumHTML, base: baseMeta) { return result }
+        }
+        return nil
+    }
+
+    private static func page(_ url: URL, load: MetadataFetcher.Loader) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        do { try await requestGate.wait() } catch { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue(MetadataFetcher.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await load(request), !Task.isCancelled,
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              data.count <= 2_000_000,
+              let finalURL = http.url, finalURL.host == url.host else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func catalogAlbumURL(_ html: String, baseURL: URL, title: String) -> URL? {
+        let anchors = captures(#"<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#, in: html)
+        var found = Set<URL>()
+        for anchor in anchors {
+            guard let url = URL(string: decodeEntities(anchor[1]), relativeTo: baseURL)?.absoluteURL,
+                  let safe = validatedURL(url), safe.host == baseURL.host, safe.path.hasPrefix("/album/"),
+                  let heading = captures(#"<p\b[^>]*class\s*=\s*["']title["'][^>]*>(.*?)(?:<br\b|</p>)"#, in: anchor[2]).first else { continue }
+            let name = decodeEntities(heading[1].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+            var expected = AlbumMetadata()
+            expected.title = title
+            if MetadataFetcher.matchesLocal(title: name, artists: [], base: expected) { found.insert(safe) }
+        }
+        return found.count == 1 ? found.first : nil
+    }
+
+    static func parseAlbum(_ html: String, base: AlbumMetadata) -> AlbumMetadata? {
+        for script in captures(#"<script\b[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#, in: html) {
+            guard let data = script[1].data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  json["@type"] as? String == "MusicAlbum",
+                  let title = json["name"] as? String,
+                  let artist = (json["byArtist"] as? [String: Any])?["name"] as? String,
+                  MetadataFetcher.matchesLocal(title: title, artists: [artist], base: base) else { continue }
+            // Track count validates the edition without changing local order,
+            // chapters, disc numbers, hidden-track rules or timing.
+            if !base.tracks.isEmpty, let count = json["numTracks"] as? Int, count != base.tracks.count { continue }
+            var result = AlbumMetadata()
+            result.title = title
+            result.artist = artist // Never use publisher.name (which may be a label).
+            if let date = json["datePublished"] as? String {
+                result.year = captures(#"\b(?:19|20)\d{2}\b"#, in: date).first?[0] ?? ""
+            }
+            // Keywords also contain locations and label tags; do not call them genre.
+            result.genre = json["genre"] as? String ?? ""
+            for field in ["title", "artist", "year", "genre", "cover"] { result.fieldOrigins[field] = .bandcamp }
+            if let image = json["image"] as? String, let url = URL(string: image),
+               url.scheme == "https", url.host?.hasSuffix(".bcbits.com") == true {
+                result.coverURL = url
+            }
+            return result
+        }
+        return nil
+    }
+
+    private static func captures(_ pattern: String, in text: String) -> [[String]] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
+            (0..<match.numberOfRanges).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } ?? "" }
+        }
+    }
+
+    private static func decodeEntities(_ text: String) -> String {
+        var result = text
+        for match in captures(#"&#(x[0-9a-f]+|[0-9]+);"#, in: text) {
+            let hex = match[1].lowercased().hasPrefix("x")
+            if let code = UInt32(hex ? String(match[1].dropFirst()) : match[1], radix: hex ? 16 : 10),
+               let scalar = UnicodeScalar(code) { result = result.replacingOccurrences(of: match[0], with: String(scalar)) }
+        }
+        for (entity, value) in [("&quot;", "\""), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")] {
+            result = result.replacingOccurrences(of: entity, with: value)
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+enum MetadataFetcher {
+    static let userAgent = "MusicVideoMacApp/1.0 (https://github.com/cgga)"
+    typealias Loader = (URLRequest) async throws -> (Data, URLResponse)
+    private static let musicBrainzGate = MusicBrainzRequestGate()
+
+    static func isMissing(_ value: String) -> Bool {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Only fill fields that were missing when requested AND remain unchanged.
+    /// Preserve the current domain model: tracks, chapters and colors are never
+    /// replaced with a freshly constructed network result.
+    static func fillingMissing(_ current: AlbumMetadata, from online: AlbumMetadata,
+                               requested: AlbumMetadata, protectedFields: Set<String> = []) -> AlbumMetadata {
+        var result = current
+        for (name, key): (String, WritableKeyPath<AlbumMetadata, String>) in [
+            ("title", \.title), ("artist", \.artist), ("year", \.year), ("genre", \.genre)
+        ] where !protectedFields.contains(name) {
+            if isMissing(requested[keyPath: key]), current[keyPath: key] == requested[keyPath: key],
+               !isMissing(online[keyPath: key]) {
+                result[keyPath: key] = online[keyPath: key]
+                result.fieldOrigins[name] = online.fieldOrigins[name] ?? .musicBrainz
+            }
+        }
+        if requested.coverURL == nil, current.coverURL == nil {
+            result.coverURL = online.coverURL
+            if online.coverURL != nil { result.fieldOrigins["cover"] = online.fieldOrigins["cover"] ?? .musicBrainz }
+        }
+        return result
+    }
+
+    static func getLocalMetadata(for directory: URL?, embeddedTags: ExtractedTags?) async -> AlbumMetadata {
+        var metadata = AlbumMetadata()
+        var localCoverURL = embeddedTags?.artworkURL
+
+        if let directory {
+            let folderName = directory.lastPathComponent
+            let parentFolderName = directory.deletingLastPathComponent().lastPathComponent
+
+            func extractArtistAndAlbum(from name: String) -> Bool {
                 let components = name.components(separatedBy: " - ")
-                if components.count >= 2 {
-                    baseMeta.artist = components[0].trimmingCharacters(in: .whitespaces)
-                    baseMeta.title = components[1...].joined(separator: " - ").trimmingCharacters(in: .whitespaces)
-                    return true
-                }
-                return false
+                guard components.count >= 2 else { return false }
+                metadata.artist = components[0].trimmingCharacters(in: .whitespaces)
+                metadata.title = components[1...]
+                    .joined(separator: " - ")
+                    .trimmingCharacters(in: .whitespaces)
+                return true
             }
-            
-            if !extractFrom(name: folderName) {
-                if !extractFrom(name: parentFolderName) {
-                    baseMeta.title = folderName
-                }
+
+            if !extractArtistAndAlbum(from: folderName),
+               !extractArtistAndAlbum(from: parentFolderName) {
+                metadata.title = folderName
             }
-            
-            // Look for local cover.jpg / cover.png
-            let possibleCovers = ["cover.jpg", "cover.png", "folder.jpg", "Artwork.jpg", "Artwork.png"]
-            for coverName in possibleCovers {
-                let coverPath = dir.appendingPathComponent(coverName)
-                if FileManager.default.fileExists(atPath: coverPath.path) {
-                    localCoverURL = coverPath
+
+            for coverName in ["cover.jpg", "cover.png", "folder.jpg", "Artwork.jpg", "Artwork.png"] {
+                let candidate = directory.appendingPathComponent(coverName)
+                if FileManager.default.fileExists(atPath: candidate.path) {
+                    localCoverURL = candidate
                     break
                 }
             }
-            // If embedded tags gave us a title, it overwrites the folder guess.
-            if let embeddedTitle = embeddedTags?.album ?? embeddedTags?.title, !embeddedTitle.isEmpty {
-                baseMeta.title = embeddedTitle
-            }
-            if let embeddedArtist = embeddedTags?.artist, !embeddedArtist.isEmpty {
-                baseMeta.artist = embeddedArtist
-            }
-            if let embeddedYear = embeddedTags?.year {
-                baseMeta.year = embeddedYear
-            }
-            if let embeddedGenre = embeddedTags?.genre {
-                baseMeta.genre = embeddedGenre
-            }
         }
-        
-        // If we have a searchTerm from the UI, it takes absolute precedence over everything
-        var itunesQuery = searchTerm
-        var mbQuery = searchTerm
-        
-        if searchTerm.isEmpty {
-            let artistStr = baseMeta.artist.isEmpty ? "" : "\(baseMeta.artist) "
-            let titleStr = baseMeta.title.isEmpty ? "" : baseMeta.title
-            let combined = (artistStr + titleStr).trimmingCharacters(in: .whitespaces)
-            itunesQuery = combined
-            
-            if !baseMeta.artist.isEmpty && !baseMeta.title.isEmpty {
-                // Precise MusicBrainz advanced syntax
-                let safeArtist = baseMeta.artist.replacingOccurrences(of: "\"", with: "")
-                let safeTitle = baseMeta.title.replacingOccurrences(of: "\"", with: "")
-                mbQuery = "artist:\"\(safeArtist)\" AND release:\"\(safeTitle)\""
-            } else if !baseMeta.title.isEmpty {
-                let safeTitle = baseMeta.title.replacingOccurrences(of: "\"", with: "")
-                mbQuery = "release:\"\(safeTitle)\""
-            }
+
+        if let title = embeddedTags?.album ?? embeddedTags?.title, !title.isEmpty {
+            metadata.title = title
+        }
+        if let artist = embeddedTags?.artist, !artist.isEmpty {
+            metadata.artist = artist
+        }
+        if let year = embeddedTags?.year {
+            metadata.year = year
+        }
+        if let genre = embeddedTags?.genre {
+            metadata.genre = genre
+        }
+
+        metadata.coverURL = localCoverURL
+        for (name, value) in [("title", metadata.title), ("artist", metadata.artist)] where !value.isEmpty { metadata.fieldOrigins[name] = .folderInference }
+        for (name, value) in [("title", embeddedTags?.album ?? embeddedTags?.title), ("artist", embeddedTags?.artist),
+                               ("year", embeddedTags?.year), ("genre", embeddedTags?.genre)] where value?.isEmpty == false {
+            metadata.fieldOrigins[name] = .localTag
+        }
+        if localCoverURL != nil { metadata.fieldOrigins["cover"] = localCoverURL == embeddedTags?.artworkURL ? .localTag : .folderInference }
+        return metadata
+    }
+
+    static func fetchOnlineMetadata(baseMeta: AlbumMetadata, searchTerm: String,
+                                    fetchArtwork: Bool = true,
+                                    load: Loader = { try await URLSession.shared.data(for: $0) }) async -> AlbumMetadata? {
+        let query = makeMusicBrainzQuery(baseMeta: baseMeta, searchTerm: searchTerm)
+        guard !query.isEmpty, !Task.isCancelled else { return nil }
+        let musicBrainz = await fetchFromMusicBrainz(
+            query: query,
+            baseMeta: baseMeta,
+            fetchArtwork: fetchArtwork, load: load
+        )
+        guard !Task.isCancelled else { return nil }
+        let combined = musicBrainz.map { fillingMissing(baseMeta, from: $0, requested: baseMeta) } ?? baseMeta
+        let needsMore = isMissing(combined.title) || isMissing(combined.artist) || isMissing(combined.year)
+            || (fetchArtwork && combined.coverURL == nil)
+        if needsMore, let bandcamp = await BandcampMetadata.fetch(baseMeta: combined, load: load) {
+            guard !Task.isCancelled else { return nil }
+            return fillingMissing(combined, from: bandcamp, requested: combined)
+        }
+        return musicBrainz
+    }
+
+    static func makeMusicBrainzQuery(baseMeta: AlbumMetadata, searchTerm: String) -> String {
+        let searchTerm = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard searchTerm.isEmpty else {
+            let safeSearch = escapedPhrase(searchTerm)
+            return "release:\"\(safeSearch)\" OR artist:\"\(safeSearch)\""
+        }
+
+        let safeArtist = escapedPhrase(baseMeta.artist)
+        let safeTitle = escapedPhrase(baseMeta.title)
+        let musicBrainz: String
+        if !safeArtist.isEmpty, !safeTitle.isEmpty {
+            musicBrainz = "artist:\"\(safeArtist)\" AND release:\"\(safeTitle)\""
+        } else if !safeTitle.isEmpty {
+            musicBrainz = "release:\"\(safeTitle)\""
         } else {
-            // For manual search term, just do a generic text search on MusicBrainz
-            let safeSearch = searchTerm.replacingOccurrences(of: "\"", with: "")
-            mbQuery = "release:\"\(safeSearch)\" OR artist:\"\(safeSearch)\""
+            musicBrainz = safeArtist.isEmpty ? "" : "artist:\"\(safeArtist)\""
         }
-        
-        if itunesQuery.isEmpty {
-            baseMeta.coverURL = localCoverURL
-            completion(baseMeta)
-            return
-        }
-        
-        // 2. Try iTunes FIRST! (Fastest, best 1000x1000 covers, most mainstream albums)
-        fetchFromITunes(query: itunesQuery, baseMeta: baseMeta, localCoverURL: localCoverURL) { itunesMeta in
-            if let itunesMeta = itunesMeta {
-                completion(itunesMeta)
-            } else {
-                // 3. Fallback to MusicBrainz (Better for obscure CDs or exact release years)
-                fetchFromMusicBrainz(query: mbQuery, baseMeta: baseMeta, localCoverURL: localCoverURL, completion: completion)
+
+        return musicBrainz
+    }
+
+    private static func fetchFromMusicBrainz(query: String, baseMeta: AlbumMetadata, fetchArtwork: Bool, load: Loader) async -> AlbumMetadata? {
+        var components = URLComponents(string: "https://musicbrainz.org/ws/2/release/")
+        components?.queryItems = [
+            URLQueryItem(name: "query", value: query),
+            URLQueryItem(name: "fmt", value: "json"),
+            URLQueryItem(name: "limit", value: "10")
+        ]
+        guard let url = components?.url else { return nil }
+
+        let request = makeRequest(url)
+
+        do {
+            try await musicBrainzGate.wait()
+            let (data, response) = try await load(request)
+            try Task.checkCancellation()
+            guard isSuccessful(response),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let release = (json["releases"] as? [[String: Any]])?.first(where: {
+                      let credits = $0["artist-credit"] as? [[String: Any]] ?? []
+                      let names = credits.flatMap { credit -> [String] in
+                          [credit["name"] as? String ?? "", (credit["artist"] as? [String: Any])?["name"] as? String ?? ""]
+                      }
+                      return matchesLocal(title: $0["title"] as? String ?? "",
+                                          artists: names + [artistCredit(credits)], base: baseMeta)
+                  }),
+                  let releaseID = release["id"] as? String else {
+                return nil
             }
+
+            var metadata = AlbumMetadata()
+            metadata.title = isMissing(baseMeta.title)
+                ? (release["title"] as? String ?? "")
+                : baseMeta.title
+
+            let onlineArtist = artistCredit(release["artist-credit"] as? [[String: Any]] ?? [])
+            metadata.artist = isMissing(baseMeta.artist) ? onlineArtist : baseMeta.artist
+            metadata.year = isMissing(baseMeta.year) ? (release["date"] as? String).map { String($0.prefix(4)) } ?? "" : baseMeta.year
+            metadata.genre = baseMeta.genre
+            for field in ["title", "artist", "year", "cover"] { metadata.fieldOrigins[field] = .musicBrainz }
+            if let localCoverURL = baseMeta.coverURL {
+                metadata.coverURL = localCoverURL
+            } else if fetchArtwork {
+                metadata.coverURL = await fetchCoverArtArchive(releaseID: releaseID, load: load)
+            }
+            try Task.checkCancellation()
+            return metadata
+        } catch is CancellationError {
+            return nil
+        } catch {
+            print("MusicBrainz metadata lookup failed: \(error.localizedDescription)")
+            return nil
         }
     }
-    
-    private static func fetchFromITunes(query: String, baseMeta: AlbumMetadata, localCoverURL: URL?, completion: @escaping (AlbumMetadata?) -> Void) {
-        guard let encodedTerm = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://itunes.apple.com/search?term=\(encodedTerm)&entity=album&limit=1") else {
-            completion(nil)
-            return
+
+    private static func fetchCoverArtArchive(releaseID: String, load: Loader) async -> URL? {
+        guard UUID(uuidString: releaseID) != nil,
+              let url = URL(string: "https://coverartarchive.org/release/\(releaseID)") else { return nil }
+        let request = makeRequest(url)
+
+        do {
+            try Task.checkCancellation()
+            let (data, response) = try await load(request)
+            guard isSuccessful(response),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let images = json["images"] as? [[String: Any]],
+                  let frontImage = images.first(where: { $0["front"] as? Bool == true }) ?? images.first,
+                  let imageURL = frontImage["image"] as? String else {
+                return nil
+            }
+            guard let url = URL(string: imageURL), url.scheme == "https", url.host != nil else { return nil }
+            return url
+        } catch {
+            return nil
         }
-        
-        URLSession.shared.dataTask(with: url) { data, response, error in
-            guard let data = data, error == nil else {
-                completion(nil)
-                return
-            }
-            
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-                   let results = json["results"] as? [[String: Any]],
-                   let firstResult = results.first {
-                    
-                    var meta = AlbumMetadata()
-                    // If local embedded tags are already present, keep them. Otherwise, use iTunes data.
-                    meta.title = baseMeta.title.isEmpty ? (firstResult["collectionName"] as? String ?? baseMeta.title) : baseMeta.title
-                    meta.artist = baseMeta.artist.isEmpty ? (firstResult["artistName"] as? String ?? baseMeta.artist) : baseMeta.artist
-                    
-                    if let releaseDate = firstResult["releaseDate"] as? String {
-                        meta.year = String(releaseDate.prefix(4))
-                    }
-                    meta.genre = firstResult["primaryGenreName"] as? String ?? baseMeta.genre
-                    
-                    if localCoverURL != nil {
-                        meta.coverURL = localCoverURL
-                    } else if let artworkUrl100 = firstResult["artworkUrl100"] as? String {
-                        let highResUrl = artworkUrl100.replacingOccurrences(of: "100x100bb", with: "1000x1000bb")
-                        meta.coverURL = URL(string: highResUrl)
-                    }
-                    
-                    if let collectionId = firstResult["collectionId"] as? Int {
-                        // 2b. Fetch songs to determine track counts per disc (increased limit to 200 for large multi-disc box sets)
-                        if let lookupUrl = URL(string: "https://itunes.apple.com/lookup?id=\(collectionId)&entity=song&limit=200") {
-                            URLSession.shared.dataTask(with: lookupUrl) { songData, _, _ in
-                                if let sd = songData,
-                                   let sJson = try? JSONSerialization.jsonObject(with: sd, options: []) as? [String: Any],
-                                   let sResults = sJson["results"] as? [[String: Any]] {
-                                    var countsPerDisc = [Int: Int]()
-                                    for song in sResults {
-                                        if (song["wrapperType"] as? String) == "track",
-                                           let discNum = song["discNumber"] as? Int {
-                                            countsPerDisc[discNum, default: 0] += 1
-                                        }
-                                    }
-                                    if countsPerDisc.count > 1 {
-                                        meta.itunesTrackCountsPerDisc = countsPerDisc
-                                    }
-                                }
-                                DispatchQueue.main.async { completion(meta) }
-                            }.resume()
-                        } else {
-                            DispatchQueue.main.async { completion(meta) }
-                        }
-                    } else {
-                        DispatchQueue.main.async { completion(meta) }
-                    }
-                } else {
-                    completion(nil)
-                }
-            } catch {
-                completion(nil)
-            }
-        }.resume()
     }
-    
-    private static func fetchFromMusicBrainz(query: String, baseMeta: AlbumMetadata, localCoverURL: URL?, completion: @escaping (AlbumMetadata?) -> Void) {
-        guard let encodedTerm = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://musicbrainz.org/ws/2/release/?query=\(encodedTerm)&fmt=json") else {
-            completion(nil)
-            return
-        }
-        
-        var request = URLRequest(url: url)
+
+    private static func makeRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            guard let data = data, error == nil else {
-                completion(nil)
-                return
-            }
-            
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-                   let releases = json["releases"] as? [[String: Any]],
-                   let firstRelease = releases.first,
-                   let mbid = firstRelease["id"] as? String {
-                    
-                    var meta = AlbumMetadata()
-                    meta.title = baseMeta.title.isEmpty ? (firstRelease["title"] as? String ?? baseMeta.title) : baseMeta.title
-                    
-                    if let artistCredit = firstRelease["artist-credit"] as? [[String: Any]],
-                       let firstArtist = artistCredit.first?["name"] as? String {
-                        meta.artist = baseMeta.artist.isEmpty ? firstArtist : baseMeta.artist
-                    } else {
-                        meta.artist = baseMeta.artist
-                    }
-                    
-                    if let date = firstRelease["date"] as? String {
-                        meta.year = String(date.prefix(4))
-                    }
-                    meta.genre = baseMeta.genre
-                    
-                    // Fetch Cover Art
-                    if localCoverURL != nil {
-                        meta.coverURL = localCoverURL
-                        DispatchQueue.main.async { completion(meta) }
-                    } else {
-                        fetchCoverArtArchive(mbid: mbid) { coverURL in
-                            if let coverURL = coverURL {
-                                meta.coverURL = coverURL
-                                DispatchQueue.main.async { completion(meta) }
-                            } else {
-                                // If MusicBrainz has no cover, we return the meta without a cover URL
-                                DispatchQueue.main.async { completion(meta) }
-                            }
-                        }
-                    }
-                } else {
-                    completion(nil) // No MB results
-                }
-            } catch {
-                completion(nil)
-            }
-        }.resume()
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return request
     }
-    
-    private static func fetchCoverArtArchive(mbid: String, completion: @escaping (URL?) -> Void) {
-        guard let url = URL(string: "https://coverartarchive.org/release/\(mbid)") else {
-            completion(nil)
-            return
+
+    private static func escapedPhrase(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    static func artistCredit(_ credits: [[String: Any]]) -> String {
+        credits.map { credit in
+            (credit["name"] as? String ?? (credit["artist"] as? [String: Any])?["name"] as? String ?? "")
+                + (credit["joinphrase"] as? String ?? "")
+        }.joined()
+    }
+
+    static func matchesLocal(title: String, artists: [String], base: AlbumMetadata) -> Bool {
+        func normalized(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
         }
-        
-        var request = URLRequest(url: url)
-        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            guard let data = data, error == nil else {
-                completion(nil)
-                return
-            }
-            
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-                   let images = json["images"] as? [[String: Any]],
-                   let frontImage = images.first(where: { ($0["front"] as? Bool) == true }) ?? images.first,
-                   let imageUrlString = frontImage["image"] as? String,
-                   let imageUrl = URL(string: imageUrlString) {
-                    completion(imageUrl)
-                } else {
-                    completion(nil)
-                }
-            } catch {
-                completion(nil)
-            }
-        }.resume()
+        guard !isMissing(title) else { return false }
+        return (isMissing(base.title) || normalized(title) == normalized(base.title)) &&
+            (isMissing(base.artist) || artists.contains { normalized($0) == normalized(base.artist) })
+    }
+
+    private static func isSuccessful(_ response: URLResponse) -> Bool {
+        guard let httpResponse = response as? HTTPURLResponse else { return true }
+        return (200..<300).contains(httpResponse.statusCode)
     }
 }

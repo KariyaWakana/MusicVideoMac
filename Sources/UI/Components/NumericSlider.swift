@@ -1,48 +1,111 @@
 import SwiftUI
 
+private struct FinishTextEditingKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var finishTextEditing: () -> Void {
+        get { self[FinishTextEditingKey.self] }
+        set { self[FinishTextEditingKey.self] = newValue }
+    }
+}
+
+// This is a background hit target, not an event monitor. Controls above it keep
+// their own clicks; only genuinely empty space ends editing in this workspace.
+struct EditingFocusBackground: NSViewRepresentable {
+    var finishEditing: () -> Void
+
+    func makeNSView(context: Context) -> EmptySpaceView {
+        let view = EmptySpaceView()
+        view.finishEditing = finishEditing
+        return view
+    }
+
+    func updateNSView(_ nsView: EmptySpaceView, context: Context) {
+        nsView.finishEditing = finishEditing
+    }
+
+    static func dismantleNSView(_ nsView: EmptySpaceView, coordinator: ()) {
+        nsView.finishEditing = {}
+    }
+
+    final class EmptySpaceView: NSView {
+        var finishEditing: () -> Void = {}
+        override func mouseDown(with event: NSEvent) { finishEditing() }
+    }
+}
+
 struct NumericSlider: View {
     var title: String
     var systemImage: String
     @Binding var value: Double
     var range: ClosedRange<Double>
-    
+
     var appStorageKey: String
     var defaultValue: Double
     var viewModel: AppViewModel
-    
+
     @Environment(\.undoManager) var undoManager
     @State private var initialValue: Double?
-    
+    @State private var editingSessionID: UUID?
+    @FocusState private var isEditingValue: Bool
+    @Environment(\.finishTextEditing) private var finishTextEditing
+
     var body: some View {
         HStack(spacing: 12) {
-            Label(title, systemImage: systemImage)
-                .frame(width: 100, alignment: .leading)
-            
+            Label(LocalizedStringKey(title), systemImage: systemImage)
+                .frame(minWidth: 100, idealWidth: 120, alignment: .leading)
+
             Slider(value: $value, in: range) { editing in
                 if editing {
                     initialValue = value
+                    editingSessionID = viewModel.sessionID
                 } else {
+                    defer { initialValue = nil; editingSessionID = nil }
+                    guard !AlbumPreferenceStore.keys.contains(appStorageKey) || editingSessionID == viewModel.sessionID else { return }
                     if let old = initialValue, old != value {
                         viewModel.registerSliderUndo(undoManager: undoManager, key: appStorageKey, oldValue: old, newValue: value)
                     }
                 }
             }
-            
+
             TextField("", value: $value, format: .number)
+                .focused($isEditingValue)
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 50)
                 .disableAutocorrection(true)
-            
+                .onSubmit { endEditing() }
+                .onExitCommand { endEditing() }
+
             Text("pt").foregroundColor(.secondary)
+
+            Button {
+                restoreDefaultValue()
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+            }
+            .buttonStyle(.plain)
+            .disabled(value == defaultValue)
+            .help("Restore \(L10n.text(title)) to Default")
+            .accessibilityLabel("Restore \(L10n.text(title)) to Default")
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
-            let old = value
-            if old != defaultValue {
-                value = defaultValue
-                viewModel.registerSliderUndo(undoManager: undoManager, key: appStorageKey, oldValue: old, newValue: defaultValue)
-            }
+            restoreDefaultValue()
         }
+    }
+
+    private func endEditing() {
+        isEditingValue = false
+        finishTextEditing()
+    }
+
+    private func restoreDefaultValue() {
+        let old = value
+        guard old != defaultValue else { return }
+        value = defaultValue
+        viewModel.registerSliderUndo(undoManager: undoManager, key: appStorageKey, oldValue: old, newValue: defaultValue)
     }
 }

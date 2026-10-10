@@ -23,8 +23,8 @@ targets:
         CFBundleIconName: "MusicVideo"
         LSApplicationCategoryType: "public.app-category.video"
         NSPrincipalClass: NSApplication
-        NSRemovableVolumesUsageDescription: "需要读取外置光驱中的音乐"
-        NSDesktopFolderUsageDescription: "需要保存视频到桌面"
+        NSRemovableVolumesUsageDescription: "Read music from an external optical drive or removable volume you select."
+        NSDesktopFolderUsageDescription: "Save exported music videos to your Desktop."
         LSMinimumSystemVersion: "14.0"
     entitlements:
       path: MusicVideoMacApp.entitlements
@@ -38,9 +38,55 @@ targets:
         ENABLE_PREVIEWS: YES
         SWIFT_VERSION: 5.0
         SWIFT_EMIT_LOC_STRINGS: YES
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+        MARKETING_VERSION: "2.0.0"
+        CURRENT_PROJECT_VERSION: "2"
         PRODUCT_NAME: "Music Video Generator"
         INFOPLIST_KEY_CFBundleDisplayName: "Music Video Generator"
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
+      configs:
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+  MusicVideoMacAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: MusicVideoMacApp
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.musicvideo.MusicVideoMacAppTests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Music Video Generator.app/Contents/MacOS/Music Video Generator"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  MusicVideoMacApp:
+    build:
+      targets:
+        MusicVideoMacApp: all
+        MusicVideoMacAppTests: [test]
+    test:
+      targets:
+        - MusicVideoMacAppTests
+  # Daily use without LLDB; keep the original Debug scheme for breakpoints.
+  MusicVideoMacApp-Fast:
+    build:
+      targets:
+        MusicVideoMacApp: all
+        MusicVideoMacAppTests: [test]
+    run:
+      config: Release
+      debugEnabled: false
+    test:
+      config: Debug
+      targets:
+        - MusicVideoMacAppTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
