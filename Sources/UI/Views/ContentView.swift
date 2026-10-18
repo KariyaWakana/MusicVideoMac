@@ -246,7 +246,7 @@ struct AlbumView: View {
 struct AlbumHeaderView: View {
     @Environment(AppViewModel.self) var viewModel
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("isCompilation") var isCompilation: Bool = false
+    @AlbumSetting(\.appearance.isCompilation) var isCompilation: Bool
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 30) {
@@ -302,9 +302,14 @@ struct AlbumHeaderView: View {
                     .font(.title)
                     .foregroundStyle(.secondary)
 
-                Text("\(viewModel.meta.genre) • \(viewModel.meta.year)")
-                    .font(.title3)
-                    .foregroundStyle(.tertiary)
+                let details = [viewModel.meta.genre, viewModel.meta.year]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }.joined(separator: " • ")
+                if !details.isEmpty {
+                    Text(verbatim: details)
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                }
 
                 Spacer().frame(height: 10)
 
@@ -335,7 +340,7 @@ struct AlbumHeaderView: View {
                     .accessibilityHint("Offers options to save or discard changes before closing the album")
                     .help("Close Album")
 
-                    let uniqueDiscs = Array(Set(viewModel.meta.tracks.compactMap { $0.discNumber })).sorted()
+                    let uniqueDiscs = viewModel.meta.discs
                     if uniqueDiscs.count > 1 {
                         Picker("", selection: Bindable(viewModel).activeDisc) {
                             Text("All Discs (Batch Render)").tag(Int?.none)
@@ -387,17 +392,14 @@ struct AlbumTracklistView: View {
             Divider()
 
             // Track Rows
-            let filteredTracks = viewModel.activeDisc != nil ? viewModel.meta.tracks.filter { ($0.discNumber ?? 1) == viewModel.activeDisc } : viewModel.meta.tracks
-
-            ForEach(Array(filteredTracks.enumerated()), id: \.element.id) { index, track in
-                let tracks = filteredTracks
-                let currentDisc = track.discNumber ?? 1
-                let safePrevIndex = index - 1
-                let previousDisc = (safePrevIndex >= 0 && safePrevIndex < tracks.count) ? (tracks[safePrevIndex].discNumber ?? 1) : -1
-
-                let sourceIndex = viewModel.meta.tracks.firstIndex(where: { $0.id == track.id }) ?? 0
+            let rows = viewModel.meta.tracklistRows(for: viewModel.activeDisc)
+            ForEach(rows) { row in
+                let track = viewModel.meta.tracks[row.sourceIndex]
+                let index = row.displayIndex
+                let currentDisc = row.disc
+                let sourceIndex = row.sourceIndex
                 VStack(alignment: .leading, spacing: 0) {
-                    if currentDisc != previousDisc {
+                    if row.startsDisc {
                         HStack {
                             Text("Disc \(currentDisc)")
                                 .font(.subheadline.bold())
@@ -414,16 +416,13 @@ struct AlbumTracklistView: View {
                             .padding(10)
                     }
                     if track.isCoverOnly {
-                        if index == 0 || !tracks[index - 1].isCoverOnly || currentDisc != previousDisc {
+                        if row.startsBlankInterval {
                             Label(viewModel.meta.blankSummary(at: sourceIndex), systemImage: "pause")
                                 .font(.caption).foregroundStyle(.secondary).padding(10)
                         }
                     } else {
-                    let safeCurrentIndex = min(index, tracks.count)
-                    let trackIndexInDisc = tracks.prefix(upTo: safeCurrentIndex).filter { ($0.discNumber ?? 1) == currentDisc }.count + 1
-
                     HStack {
-                        Text(String(format: "%02d", trackIndexInDisc))
+                        Text(String(format: "%02d", row.numberInDisc))
                             .frame(width: 30, alignment: .leading)
                             .foregroundColor(.secondary)
 

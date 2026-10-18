@@ -38,7 +38,6 @@ final class AlbumTransitionTests: XCTestCase {
             let loader = AlbumLoader(scan: { _, _ in await gate.scan() }, localMetadata: { _, _ in AlbumMetadata() }, loadOnline: false,
                                      isAudioCD: { $0.path.hasPrefix("/Volumes/") })
             let model = AppViewModel(defaults: defaults, loader: loader)
-            AlbumPreferenceStore.resetCurrentFromGlobalDefaults(in: defaults)
             model.activeAlbumDirectory = directory
             model.meta.title = "Original"; model.meta.artist = "Artist"; model.meta.year = "2000"
             model.meta.tracks = [Track(title: "One", filePath: directory.appendingPathComponent("one.flac").path, duration: 10)]
@@ -74,8 +73,8 @@ final class AlbumTransitionTests: XCTestCase {
             XCTAssertFalse(model.hasUnsavedChanges)
             model.meta.title = "Edited"; XCTAssertTrue(model.hasUnsavedChanges)
             model.meta.title = "Original"; XCTAssertFalse(model.hasUnsavedChanges)
-            defaults.set(70.0, forKey: "titleFontSize"); XCTAssertTrue(model.hasUnsavedChanges)
-            defaults.set(64.0, forKey: "titleFontSize"); XCTAssertFalse(model.hasUnsavedChanges)
+            model.albumPreferences.appearance.titleFontSize = 70.0; XCTAssertTrue(model.hasUnsavedChanges)
+            model.albumPreferences.appearance.titleFontSize = 64.0; XCTAssertFalse(model.hasUnsavedChanges)
         }
     }
 
@@ -87,20 +86,20 @@ final class AlbumTransitionTests: XCTestCase {
             model.markCurrentEditsSaved()
             model.coverImage = NSImage(size: NSSize(width: 1, height: 1)); XCTAssertTrue(model.hasUnsavedChanges)
             model.markCurrentEditsSaved()
-            defaults.set("mov", forKey: "outputFormat"); XCTAssertTrue(model.hasUnsavedChanges)
+            model.albumPreferences.export.container = .mov; XCTAssertTrue(model.hasUnsavedChanges)
         }
     }
 
     func testCancelDirtyOpenPreservesSessionAndDoesNotStartScan() throws {
         try fixture { model, defaults, directory, _, started in
             model.meta.title = "Edited"; let origin = model.sessionID
-            let colors = defaults.double(forKey: "customBgColorR")
+            let colors = model.albumPreferences.appearance.background.red
             model.loadAlbum(from: directory.appendingPathComponent("other"))
             let request = try XCTUnwrap(model.pendingTransition)
             XCTAssertFalse(model.isPreparingAlbum)
             model.resolveTransition(id: request.id, decision: .cancel)
             XCTAssertNil(model.pendingTransition); XCTAssertEqual(model.sessionID, origin); XCTAssertEqual(model.meta.title, "Edited")
-            XCTAssertEqual(defaults.double(forKey: "customBgColorR"), colors)
+            XCTAssertEqual(model.albumPreferences.appearance.background.red, colors)
             wait(for: [started], timeout: 0.02)
         }
     }
@@ -135,7 +134,7 @@ final class AlbumTransitionTests: XCTestCase {
 
     func testFailedPreparationKeepsUnsavedAlbumAfterDiscardConsent() throws {
         try fixture { model, defaults, directory, gate, started in
-            model.meta.title = "Edited"; defaults.set(0.7, forKey: "customBgColorR")
+            model.meta.title = "Edited"; model.albumPreferences.appearance.background.red = 0.7
             let origin = model.sessionID
             model.loadAlbum(from: directory.appendingPathComponent("empty"))
             let request = try XCTUnwrap(model.pendingTransition)
@@ -144,7 +143,7 @@ final class AlbumTransitionTests: XCTestCase {
             wait(for: [started], timeout: 5)
             finish(gate, model: model, result: ([], directory, nil, nil, nil, nil, nil)) {
                 XCTAssertEqual(model.sessionID, origin); XCTAssertEqual(model.meta.title, "Edited")
-                XCTAssertTrue(model.hasUnsavedChanges); XCTAssertEqual(defaults.double(forKey: "customBgColorR"), 0.7)
+                XCTAssertTrue(model.hasUnsavedChanges); XCTAssertEqual(model.albumPreferences.appearance.background.red, 0.7)
                 XCTAssertFalse(model.isProcessing)
             }
         }
@@ -153,15 +152,15 @@ final class AlbumTransitionTests: XCTestCase {
     func testPreparationDoesNotReplaceSessionOrPreferencesUntilReady() throws {
         try fixture { model, defaults, directory, gate, started in
             let origin = model.sessionID
-            defaults.set(0.8, forKey: "customBgColorR"); model.markCurrentEditsSaved()
+            model.albumPreferences.appearance.background.red = 0.8; model.markCurrentEditsSaved()
             started.isInverted = false
             model.loadAlbum(from: directory)
             XCTAssertEqual(model.sessionID, origin); XCTAssertEqual(model.meta.title, "Original")
-            XCTAssertEqual(defaults.double(forKey: "customBgColorR"), 0.8)
+            XCTAssertEqual(model.albumPreferences.appearance.background.red, 0.8)
             wait(for: [started], timeout: 5)
             finish(gate, model: model, result: scanResult(directory)) {
                 XCTAssertNotEqual(model.sessionID, origin); XCTAssertEqual(model.meta.title, "New")
-                XCTAssertEqual(defaults.double(forKey: "customBgColorR"), 0.2)
+                XCTAssertEqual(model.albumPreferences.appearance.background.red, 0.2)
                 XCTAssertFalse(model.hasUnsavedChanges)
             }
         }
@@ -235,13 +234,13 @@ final class AlbumTransitionTests: XCTestCase {
         try fixture { model, defaults, directory, gate, started in
             var settings = AlbumSettingsData(); settings.metaTitle = "Saved new title"; settings.bgR = 0.9
             try AlbumSettingsRepository().save(settings, coverPNG: nil, to: directory)
-            defaults.set(0.7, forKey: "customBgColorR"); model.markCurrentEditsSaved()
+            model.albumPreferences.appearance.background.red = 0.7; model.markCurrentEditsSaved()
             started.isInverted = false; model.loadAlbum(from: directory)
             wait(for: [started], timeout: 5)
-            XCTAssertEqual(defaults.double(forKey: "customBgColorR"), 0.7)
+            XCTAssertEqual(model.albumPreferences.appearance.background.red, 0.7)
             finish(gate, model: model, result: scanResult(directory)) {
                 XCTAssertEqual(model.meta.title, "Saved new title")
-                XCTAssertEqual(defaults.double(forKey: "customBgColorR"), 0.9)
+                XCTAssertEqual(model.albumPreferences.appearance.background.red, 0.9)
                 XCTAssertFalse(model.hasUnsavedChanges)
             }
         }
@@ -269,13 +268,13 @@ final class AlbumTransitionTests: XCTestCase {
         try fixture { model, defaults, _, _, _ in
             let bools = ["isCompilation", "useCustomColors", "separateDiscColors"]
             let ints = ["trackNumberStyle", "videoFramerate"]
+            var current = AlbumPreferenceSnapshot(preferences: model.albumPreferences)
             for key in AlbumPreferenceStore.keys {
-                if bools.contains(key) { defaults.set(!defaults.bool(forKey: key), forKey: key) }
-                else if ints.contains(key) { defaults.set(defaults.integer(forKey: key) + 1, forKey: key) }
-                else if let string = defaults.object(forKey: key) as? String { defaults.set(string + " changed", forKey: key) }
-                else { defaults.set(defaults.double(forKey: key) + 0.1, forKey: key) }
+                if bools.contains(key) { current.values[key] = !(current.values[key] as! Bool) }
+                else if ints.contains(key) { current.values[key] = (current.values[key] as! Int) + 1 }
+                else if let string = current.values[key] as? String { current.values[key] = string + " changed" }
+                else { current.values[key] = (current.values[key] as! Double) + 0.1 }
             }
-            let current = AlbumPreferenceSnapshot(defaults: defaults)
             let settings = try AlbumSettingsBridge.capture(session: model.session, preferences: current)
             let restored = AlbumSettingsBridge.applying(settings, to: AlbumPreferenceSnapshot(defaults: defaults, global: true))
             XCTAssertEqual(current, restored)

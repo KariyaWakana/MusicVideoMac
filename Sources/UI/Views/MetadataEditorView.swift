@@ -18,6 +18,7 @@ struct EntryTransitionControls: View {
     let meta: AlbumMetadata
     let anchorTrackID: UUID?
     let coverImage: NSImage?
+    var frameConfig = FrameViewConfig(appearance: AlbumPreferences.factory.appearance)
     @State private var previewSeconds = 0.0
     @State var showPreview = false
 
@@ -145,7 +146,7 @@ struct EntryTransitionControls: View {
                 current = blank; next = nil; progress = 0
             }
             return FrameView(meta: previewMeta, coverImage: coverImage, currentTrackIndex: current,
-                nextTrackIndex: next, transitionProgress: progress, bgColor: .black, scale: 0.24, config: FrameViewConfig())
+                nextTrackIndex: next, transitionProgress: progress, bgColor: .black, scale: 0.24, config: frameConfig)
         }
         let hasOutgoing = (blankRange.isEmpty || blankRange.lowerBound > 0)
             && (meta.tracks[source].discNumber ?? 1) == (meta.tracks[index].discNumber ?? 1)
@@ -156,7 +157,7 @@ struct EntryTransitionControls: View {
                 fadeIn: blankRange.last.map { min(1, meta.tracks[$0].duration / 2) }) : nil
         return FrameView(meta: previewMeta, coverImage: coverImage, currentTrackIndex: source, nextTrackIndex: index,
             transitionProgress: seconds / duration, isDiscTransition: reveal == nil,
-            bgColor: .black, scale: 0.24, config: FrameViewConfig(), revealFrame: reveal)
+            bgColor: .black, scale: 0.24, config: frameConfig, revealFrame: reveal)
     }
 
 }
@@ -166,6 +167,7 @@ private struct TrackEntryEditor: View {
     let meta: AlbumMetadata
     let trackID: UUID
     let coverImage: NSImage?
+    let frameConfig: FrameViewConfig
     let onSave: (TrackEntryTransition) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -173,7 +175,7 @@ private struct TrackEntryEditor: View {
         VStack {
             Text("Enter This Section").font(.title2.bold()).padding(.top)
             Form {
-                EntryTransitionControls(entry: $entry, meta: meta, anchorTrackID: trackID, coverImage: coverImage)
+                EntryTransitionControls(entry: $entry, meta: meta, anchorTrackID: trackID, coverImage: coverImage, frameConfig: frameConfig)
             }.formStyle(.grouped)
             HStack {
                 Spacer()
@@ -190,6 +192,7 @@ struct ChapterSettingsEditor: View {
     @State var chapter: AlbumChapter
     @State var entry = TrackEntryTransition()
     var context = AlbumMetadata()
+    var frameConfig = FrameViewConfig(appearance: AlbumPreferences.factory.appearance)
     var anchorTrackID: UUID? = nil
     var onSaveEntry: ((TrackEntryTransition) -> Void)? = nil
     let coverImage: NSImage?
@@ -211,7 +214,7 @@ struct ChapterSettingsEditor: View {
                     Text("A work can span discs. Movements remain tracks; numbering follows the physical disc.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                EntryTransitionControls(entry: $entry, meta: previewContext, anchorTrackID: anchorTrackID, coverImage: coverImage)
+                EntryTransitionControls(entry: $entry, meta: previewContext, anchorTrackID: anchorTrackID, coverImage: coverImage, frameConfig: frameConfig)
                 Section("Colors") {
                     chapterColorControl("Override Work Background", components: $chapter.backgroundColor, inherited: inheritedBackground)
                     chapterColorControl("Override Work Text Color", components: $chapter.textColor, inherited: inheritedText)
@@ -252,7 +255,7 @@ struct MetadataEditorView: View {
     @Bindable var viewModel: AppViewModel
     @Environment(\.undoManager) var undoManager
     @Environment(\.dismiss) var dismiss
-    @AppStorage("isCompilation") private var isCompilation: Bool = false
+    @AlbumSetting(\.appearance.isCompilation) private var isCompilation: Bool
 
     @State private var showingVirtualTrackPopover: UUID? = nil
     @State private var showBlankTracks = false
@@ -618,7 +621,7 @@ struct MetadataEditorView: View {
         }
         .onChange(of: isCompilation) { oldVal, newVal in
             if oldVal != newVal {
-                viewModel.registerAppStorageUndo(undoManager: undoManager, key: "isCompilation", oldValue: oldVal, newValue: newVal)
+                viewModel.registerPreferenceUndo(undoManager: undoManager, key: "isCompilation", oldValue: oldVal, newValue: newVal)
             }
         }
         .sheet(isPresented: viewModel.sessionBinding(Binding(
@@ -635,7 +638,7 @@ struct MetadataEditorView: View {
         .sheet(item: $entryEditor) { request in
             if let i = viewModel.meta.tracks.firstIndex(where: { $0.id == request.id }) {
                 TrackEntryEditor(entry: viewModel.meta.entryTransition(at: i), meta: viewModel.renderMetadata(),
-                    trackID: request.id, coverImage: viewModel.coverImage) { entry in
+                    trackID: request.id, coverImage: viewModel.coverImage, frameConfig: viewModel.frameConfig) { entry in
                         guard let current = viewModel.meta.tracks.firstIndex(where: { $0.id == request.id }) else { return }
                         viewModel.meta.tracks[current].entryTransition = entry
                     }
@@ -644,7 +647,7 @@ struct MetadataEditorView: View {
         .sheet(item: $chapterEditor) { request in
             ChapterSettingsEditor(chapter: request.chapter,
                 entry: viewModel.meta.tracks.firstIndex(where: { $0.id == request.anchorTrackID }).map { viewModel.meta.entryTransition(at: $0) } ?? TrackEntryTransition(),
-                context: viewModel.renderMetadata(), anchorTrackID: request.anchorTrackID,
+                context: viewModel.renderMetadata(), frameConfig: viewModel.frameConfig, anchorTrackID: request.anchorTrackID,
                 onSaveEntry: { entry in
                     guard let i = viewModel.meta.tracks.firstIndex(where: { $0.id == request.anchorTrackID }) else { return }
                     viewModel.meta.tracks[i].entryTransition = entry
@@ -693,7 +696,7 @@ struct MetadataEditorView: View {
         guard let index = meta.tracks.firstIndex(where: { $0.id == request.anchorTrackID }) else { return text ? .white : .black }
         meta.tracks[index].chapterID = nil
         let frame = FrameView(meta: meta, coverImage: viewModel.coverImage, currentTrackIndex: index,
-            bgColor: .black, scale: 1, config: FrameViewConfig())
+            bgColor: .black, scale: 1, config: viewModel.frameConfig)
         return NSColor(frame.colorForTrack(index, text: text)).usingColorSpace(.sRGB) ?? (text ? .white : .black)
     }
 

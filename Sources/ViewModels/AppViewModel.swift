@@ -9,15 +9,51 @@ class AppViewModel {
     private var loadOperationID: UUID?
     private var loadingMessage: String?
     private let albumLoader: AlbumLoader
+    private let renderQueue: RenderQueueManager
     private(set) var pendingTransition: AlbumTransitionRequest?
     private var pendingOpticalAlbum: PendingOpticalAlbum?
     private var ripOperation: CDRipOperation?
     private var ripRequestID: UUID?
     private(set) var lastRipReport: CDRipReport?
-    private var preferenceRevision = 0
+    private(set) var globalSettings = AlbumPreferences.factory
     @ObservationIgnored private var preferenceObserver: NSObjectProtocol?
     private(set) var session = AlbumSession()
     var sessionID: UUID { session.id }
+    var albumPreferences: AlbumPreferences {
+        get { session.preferences }
+        set { session.preferences = newValue }
+    }
+    var frameConfig: FrameViewConfig { FrameViewConfig(appearance: albumPreferences.appearance) }
+
+    func settings(for scope: AlbumPreferenceScope) -> AlbumPreferences {
+        scope == .current ? albumPreferences : globalSettings
+    }
+
+    func updateSettings(scope: AlbumPreferenceScope = .current, _ edit: (inout AlbumPreferences) -> Void) {
+        var value = settings(for: scope)
+        edit(&value)
+        if scope == .current { albumPreferences = value }
+        else {
+            for (key, raw) in value.storageValues {
+                let storageKey = AlbumPreferenceStore.globalKey(key)
+                if (preferences.object(forKey: storageKey) as? NSObject)?.isEqual(raw) != true {
+                    preferences.set(raw, forKey: storageKey)
+                }
+            }
+            globalSettings = value
+        }
+    }
+
+    func saveAppearanceAsDefault() {
+        updateSettings(scope: .defaults) { $0.appearance = albumPreferences.appearance }
+    }
+
+    func restoreDefaultSettings() { albumPreferences = globalSettings }
+
+    func restoreFactorySettings(scope: AlbumPreferenceScope) {
+        updateSettings(scope: scope) { $0 = .factory }
+    }
+
     private let preferences: UserDefaults
     private var savedMetadataFields: Set<String> {
         get { session.savedMetadataFields }
@@ -29,12 +65,18 @@ class AppViewModel {
         set { session.settingsWarnings = newValue }
     }
 
-    init(defaults: UserDefaults = .standard, loader: AlbumLoader? = nil) {
+    init(defaults: UserDefaults = .standard, loader: AlbumLoader? = nil, renderQueue: RenderQueueManager? = nil) {
         preferences = defaults
         albumLoader = loader ?? AlbumLoader()
+        self.renderQueue = renderQueue ?? .shared
         AlbumPreferenceStore.prepareGlobalDefaults(in: defaults)
+        globalSettings = AlbumPreferences(defaults: defaults, global: true)
+        session.preferences = globalSettings
         preferenceObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.preferenceRevision &+= 1 }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.globalSettings = AlbumPreferences(defaults: self.preferences, global: true)
+            }
         }
     }
 
@@ -98,10 +140,10 @@ class AppViewModel {
             return (text ? self.discTextColors : self.discBgColors)[String(disc)]
         }, set: { [weak self] value in
             guard let self else { return }
-            let discs = Set(self.meta.tracks.map { $0.discNumber ?? 1 })
+            let discs = self.meta.discs
             guard !self.meta.hasChapterGrouping, discs.count > 1, discs.contains(disc),
-                  self.preferences.bool(forKey: "useCustomColors"),
-                  self.preferences.bool(forKey: "separateDiscColors"),
+                  self.albumPreferences.appearance.useCustomColors,
+                  self.albumPreferences.appearance.separateDiscColors,
                   value == nil || AlbumMetadata.validColor(value) != nil else { return }
             if text { self.discTextColors[String(disc)] = value }
             else { self.discBgColors[String(disc)] = value }
@@ -117,7 +159,7 @@ class AppViewModel {
             return text ? chapter.textColor : chapter.backgroundColor
         }, set: { [weak self] value in
             guard let self, self.meta.tracks.contains(where: { $0.id == anchorTrackID }),
-                  !requireEnabled || (self.meta.hasChapterGrouping && self.meta.separateChapterColors && self.preferences.bool(forKey: "useCustomColors")),
+                  !requireEnabled || (self.meta.hasChapterGrouping && self.meta.separateChapterColors && self.albumPreferences.appearance.useCustomColors),
                   let index = self.meta.chapters.firstIndex(where: { $0.id == chapterID }),
                   value == nil || AlbumMetadata.validColor(value) != nil else { return }
             if text { self.meta.chapters[index].textColor = value }
@@ -128,156 +170,33 @@ class AppViewModel {
     func enableChapterColors() {
         guard meta.hasChapterGrouping else { return }
         meta.separateChapterColors = true
-        preferences.set(true, forKey: "useCustomColors")
+        albumPreferences.appearance.useCustomColors = true
     }
 
     /// Only an explicit palette selection writes preferences. A late cover load never does.
-    func applyCoverScheme(_ scheme: ColorExtractor.Scheme, disc: Int? = nil, defaults: UserDefaults? = nil) {
-        let defaults = defaults ?? preferences
-        let discs = Set(meta.tracks.map { $0.discNumber ?? 1 })
+    func applyCoverScheme(_ scheme: ColorExtractor.Scheme, disc: Int? = nil) {
+        let discs = meta.discs
         if let disc, !meta.hasChapterGrouping, discs.count > 1, discs.contains(disc) {
             discBgColors[String(disc)] = scheme.background.components
             discTextColors[String(disc)] = scheme.text.components
         } else {
-            for (key, value) in zip(["customBgColorR", "customBgColorG", "customBgColorB"], scheme.background.components) {
-                defaults.set(value, forKey: key)
-            }
-            for (key, value) in zip(["customTextColorR", "customTextColorG", "customTextColorB"], scheme.text.components) {
-                defaults.set(value, forKey: key)
-            }
+            albumPreferences.appearance.background = .init(red: scheme.background.r, green: scheme.background.g, blue: scheme.background.b)
+            albumPreferences.appearance.text = .init(red: scheme.text.r, green: scheme.text.g, blue: scheme.text.b)
         }
-        defaults.set(true, forKey: "useCustomColors")
+        albumPreferences.appearance.useCustomColors = true
     }
 
-    // Using UserDefaults directly for @Observable integration, as @AppStorage is View-specific
-    var videoResolution: String {
-        get { preferences.string(forKey: "videoResolution") ?? "1080p" }
-    }
-
-    var outputFormat: String {
-        get { preferences.string(forKey: "outputFormat") ?? "mp4" }
-    }
+    var videoResolution: String { albumPreferences.export.resolution.rawValue }
+    var outputFormat: String { albumPreferences.export.container.rawValue }
 
     var onlineSearchQuery: String {
         let typedQuery = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
         return typedQuery.isEmpty ? meta.title.trimmingCharacters(in: .whitespacesAndNewlines) : typedQuery
     }
 
-    // MARK: - Text Overflow Calculation & Auto-Fit
-
-    // The UI font sizes are relative to a normalized 1920x1080 coordinate system.
-    // Therefore, the overflow calculation must always use 1920.0 as the base width,
-    // regardless of the final export resolution (4K, 480p), because the font sizes
-    // scale proportionally with the resolution during rendering.
-    func availableTextWidth(layoutMode: String, coverScale: Double) -> CGFloat {
-        let width: CGFloat = 1920.0
-        if layoutMode == "Center" {
-            // Triptych layout width math:
-            // 60 padding on each side (120)
-            // Center column is 600 * max(1, coverScale)
-            // 40 spacing * 2 = 80
-            // Total track width = 1920 - 120 - centerWidth - 80
-            let centerWidth = 600.0 * max(1.0, coverScale)
-            let totalTrackWidth = width - 200.0 - centerWidth
-            return totalTrackWidth / 2.0 // Width available for one column of tracks
-        } else {
-            // 100 horizontal padding * 2 = 200
-            // spacing = 40
-            // cover width = 800 * coverScale
-            return width - 240.0 - CGFloat(800.0 * coverScale)
-        }
-    }
-
-    func textWidth(for string: String, fontName: String, fontSize: CGFloat, weight: NSFont.Weight = .regular) -> CGFloat {
-        let actualFontName = fontName == "Custom" ? (preferences.string(forKey: "customFontName") ?? "System") : fontName
-        var nsFont: NSFont
-        if actualFontName == "System" || actualFontName.isEmpty {
-            nsFont = NSFont.systemFont(ofSize: fontSize, weight: weight)
-        } else {
-            nsFont = NSFont(name: actualFontName, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize, weight: weight)
-        }
-        let attrString = NSAttributedString(string: string, attributes: [.font: nsFont])
-        return attrString.size().width
-    }
-
-    func availableTextHeight(layoutMode: String, coverScale: Double) -> CGFloat {
-        let height: CGFloat = 1080.0
-        if layoutMode == "Center" {
-            // Triptych layout track columns have full height except for 60 vertical padding on top and bottom (120 total)
-            return height - 120.0
-        } else {
-            // Left/Right has 80 vertical padding on top and bottom (160 total)
-            return height - 160.0
-        }
-    }
-
-    struct LayoutSimulationResult {
-        var titleOverflow: Bool
-        var subtitleOverflow: Bool
-        var trackOverflow: Bool
-    }
-
-    func simulateLayout(titleSize: Double, subtitleSize: Double, trackSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> LayoutSimulationResult {
-        var config = FrameViewConfig()
-        config.titleFontSize = titleSize
-        config.subtitleFontSize = subtitleSize
-        config.trackFontSize = trackSize
-        config.fontFamily = fontFamily
-        config.layoutMode = layoutMode
-        config.trackNumberStyle = trackNumberStyle
-        config.isCompilation = isCompilation
-        config.coverScale = coverScale
-        let layout = FrameTextLayout(meta: meta, config: config)
-        return LayoutSimulationResult(titleOverflow: layout.titleOverflow,
-                                      subtitleOverflow: layout.subtitleOverflow,
-                                      trackOverflow: layout.trackOverflow)
-    }
-
-    func isTitleOverflowing(titleFontSize: Double, subtitleFontSize: Double, trackFontSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> Bool {
-        return simulateLayout(titleSize: titleFontSize, subtitleSize: subtitleFontSize, trackSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale).titleOverflow
-    }
-
-    func isSubtitleOverflowing(titleFontSize: Double, subtitleFontSize: Double, trackFontSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> Bool {
-        return simulateLayout(titleSize: titleFontSize, subtitleSize: subtitleFontSize, trackSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale).subtitleOverflow
-    }
-
-    func isTrackOverflowing(titleFontSize: Double, subtitleFontSize: Double, trackFontSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> Bool {
-        return simulateLayout(titleSize: titleFontSize, subtitleSize: subtitleFontSize, trackSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale).trackOverflow
-    }
-
-    func autoFitTitle(currentSize: Double, subtitleFontSize: Double, trackFontSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> Double {
-        var size = currentSize
-        while size > 10 {
-            let sim = simulateLayout(titleSize: size, subtitleSize: subtitleFontSize, trackSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale)
-            if !sim.titleOverflow { return size }
-            size -= 2
-        }
-        return size
-    }
-
-    func autoFitSubtitle(currentSize: Double, titleFontSize: Double, trackFontSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> Double {
-        var size = currentSize
-        while size > 10 {
-            let sim = simulateLayout(titleSize: titleFontSize, subtitleSize: size, trackSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale)
-            if !sim.subtitleOverflow { return size }
-            size -= 2
-        }
-        return size
-    }
-
-    func autoFitTracks(currentSize: Double, titleFontSize: Double, subtitleFontSize: Double, fontFamily: String, layoutMode: String, trackNumberStyle: Int, isCompilation: Bool, coverScale: Double) -> Double {
-        var size = currentSize
-        while size > 10 {
-            let sim = simulateLayout(titleSize: titleFontSize, subtitleSize: subtitleFontSize, trackSize: size, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale)
-            if !sim.trackOverflow { return size }
-            size -= 2
-        }
-        return size
-    }
-
     func resetAll() {
         cancelAlbumLoading()
-        session = AlbumSession()
+        session = AlbumSession(preferences: globalSettings)
         isHovering = false
     }
 
@@ -350,11 +269,10 @@ class AppViewModel {
     }
 
     private var currentEdits: AlbumEditSnapshot {
-        AlbumEditSnapshot(session: session, preferences: AlbumPreferenceSnapshot(defaults: preferences))
+        AlbumEditSnapshot(session: session)
     }
 
     var hasUnsavedChanges: Bool {
-        let _ = preferenceRevision
         return !meta.tracks.isEmpty && session.savedEdits != currentEdits
     }
 
@@ -403,7 +321,7 @@ class AppViewModel {
         let operation = UUID()
         let origin = sessionID
         let authorized = currentEdits
-        let defaults = AlbumPreferenceSnapshot(defaults: preferences, global: true)
+        let defaults = AlbumPreferenceSnapshot(preferences: globalSettings)
         let includeSubfolders = scanSubfolders
         loadOperationID = operation
         loadingMessage = target.url == nil ? L10n.text("Scanning optical drives...") : L10n.text("Preparing album. Your current album stays open...")
@@ -439,9 +357,8 @@ class AppViewModel {
         ripOperation?.cancel()
         loadOperationID = nil; loadingMessage = nil
         pendingTransition = nil; pendingOpticalAlbum = nil
-        // Both operations are synchronous on MainActor; no intermediate album is exposed across an await.
-        prepared.preferences.apply(to: preferences)
         session = prepared.session
+        session.preferences = AlbumPreferences(values: prepared.preferences.values)
         markCurrentEditsSaved()
     }
 
@@ -610,15 +527,14 @@ class AppViewModel {
     }
     // Preview and queued export must resolve the same parent palette, including
     // when exporting only one disc from a multi-disc album.
-    func renderMetadata(for disc: Int? = nil, defaults: UserDefaults? = nil) -> AlbumMetadata {
-        let defaults = defaults ?? preferences
+    func renderMetadata(for disc: Int? = nil) -> AlbumMetadata {
         var result = meta
-        let discs = Set(meta.tracks.map { $0.discNumber ?? 1 })
+        let discs = meta.discs
         result.discBgColors = nil
         result.discTextColors = nil
         result.overrideBgColor = nil
         result.overrideTextColor = nil
-        let independent = !meta.hasChapterGrouping && defaults.bool(forKey: "useCustomColors") && defaults.bool(forKey: "separateDiscColors") && discs.count > 1
+        let independent = !meta.hasChapterGrouping && albumPreferences.appearance.useCustomColors && albumPreferences.appearance.separateDiscColors && discs.count > 1
         if let disc, discs.contains(disc) {
             result.tracks = meta.tracks.filter { ($0.discNumber ?? 1) == disc }
             if discs.count > 1 { result.discTitle = "Disc \(disc)" }
@@ -639,7 +555,7 @@ class AppViewModel {
             .replacingOccurrences(of: ":", with: "-")
             .replacingOccurrences(of: "?", with: "")
 
-        let format = preferences.string(forKey: "outputFormat") ?? "mp4"
+        let format = outputFormat
 
         let panel = NSSavePanel()
         let defaultFileName = activeDisc != nil ? "\(safeTitle) (Disc \(activeDisc!)).\(format)" : "\(safeTitle).\(format)"
@@ -654,13 +570,12 @@ class AppViewModel {
 
                     let targetMeta = self.renderMetadata(for: self.activeDisc)
 
-                    let result = RenderQueueManager.shared.enqueue(
+                    let result = self.renderQueue.enqueueSnapshot(
                         meta: targetMeta,
                         coverImage: self.coverImage,
-                        resolution: self.videoResolution,
+                        configuration: RenderConfiguration(album: self.albumPreferences, performanceDefaults: self.preferences),
                         outputURL: outputURL,
-                        securityScopedURL: self.activeSecurityScopedURL,
-                        defaults: self.preferences
+                        securityScopedURL: self.activeSecurityScopedURL
                     )
                     switch result {
                     case .success: self.statusMessage = L10n.text("Video added to Render Queue.")
@@ -684,7 +599,7 @@ class AppViewModel {
         do {
             guard let loaded = try settingsRepository.load(from: directory) else { return nil }
             AlbumSettingsBridge.apply(loaded, to: &session)
-            AlbumSettingsBridge.applying(loaded.settings, to: AlbumPreferenceSnapshot(defaults: preferences)).apply(to: preferences)
+            albumPreferences = AlbumPreferences(values: AlbumSettingsBridge.applying(loaded.settings, to: AlbumPreferenceSnapshot(preferences: albumPreferences)).values)
             markCurrentEditsSaved()
             return loaded.settings
         } catch {
@@ -697,7 +612,7 @@ class AppViewModel {
     @discardableResult
     func saveAlbumSettings() -> Bool {
         do {
-            let settings = try AlbumSettingsBridge.capture(session: session, preferences: AlbumPreferenceSnapshot(defaults: preferences))
+            let settings = try AlbumSettingsBridge.capture(session: session, preferences: AlbumPreferenceSnapshot(preferences: albumPreferences))
             guard let directory = activeAlbumDirectory else { throw AlbumSettingsError.noAlbumDirectory }
             let accessURL = activeSecurityScopedURL
             let hasAccess = accessURL?.startAccessingSecurityScopedResource() ?? false
@@ -726,17 +641,24 @@ class AppViewModel {
     // MARK: - UndoManager Support
 
     func registerSliderUndo(undoManager: UndoManager?, key: String, oldValue: Double, newValue: Double) {
-        registerAppStorageUndo(undoManager: undoManager, key: key, oldValue: oldValue, newValue: newValue)
+        registerPreferenceUndo(undoManager: undoManager, key: key, oldValue: oldValue, newValue: newValue)
     }
 
-    func registerAppStorageUndo<T>(undoManager: UndoManager?, key: String, oldValue: T, newValue: T) {
+    func registerPreferenceUndo<T>(undoManager: UndoManager?, key: String, oldValue: T, newValue: T) {
         guard let undoManager = undoManager else { return }
         let origin = sessionID
         let isAlbumScoped = AlbumPreferenceStore.keys.contains(key)
         undoManager.registerUndo(withTarget: self) { target in
             guard !isAlbumScoped || target.sessionID == origin else { return }
-            target.preferences.set(oldValue, forKey: key)
-            target.registerAppStorageUndo(undoManager: undoManager, key: key, oldValue: newValue, newValue: oldValue)
+            if isAlbumScoped {
+                var values = target.albumPreferences.storageValues
+                values[key] = oldValue
+                target.albumPreferences = AlbumPreferences(values: values)
+            } else {
+                target.preferences.set(oldValue, forKey: key)
+                target.globalSettings = AlbumPreferences(defaults: target.preferences, global: true)
+            }
+            target.registerPreferenceUndo(undoManager: undoManager, key: key, oldValue: newValue, newValue: oldValue)
         }
     }
 

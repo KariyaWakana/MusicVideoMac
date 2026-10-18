@@ -1,6 +1,4 @@
 import SwiftUI
-import CoreText
-import Cocoa
 
 struct KeynoteTransitionText: View {
     let text: String
@@ -8,6 +6,7 @@ struct KeynoteTransitionText: View {
     let regularFont: NSFont
     let boldFont: NSFont
     let color: Color
+    var scaleFactor: CGFloat = 1.0
     
     struct CharLayout {
         let id: Int
@@ -37,7 +36,7 @@ struct KeynoteTransitionText: View {
         
         Text(text)
             .font(Font(boldFont))
-            .opacity(0.0) // Hidden Placeholder
+            .opacity(0.0)
             .overlay(
                 Canvas { context, size in
                     context.withCGContext { cgContext in
@@ -49,6 +48,10 @@ struct KeynoteTransitionText: View {
                         cgContext.translateBy(x: 0, y: size.height)
                         cgContext.scaleBy(x: 1.0, y: -1.0)
                         
+                        cgContext.translateBy(x: 0, y: size.height / 2)
+                        cgContext.scaleBy(x: scaleFactor, y: scaleFactor)
+                        cgContext.translateBy(x: 0, y: -size.height / 2)
+
                         let baselineY = -boldFont.descender
                         
                         for item in items {
@@ -59,18 +62,18 @@ struct KeynoteTransitionText: View {
                                 .foregroundColor: nsColor.withAlphaComponent(regAlpha)
                             ]
                             let regAttrString = NSAttributedString(string: item.char, attributes: regAttrs)
-                            let regLine = CTLineCreateWithAttributedString(regAttrString)
+                            let charRegLine = CTLineCreateWithAttributedString(regAttrString)
                             cgContext.textPosition = CGPoint(x: currentX, y: baselineY)
-                            CTLineDraw(regLine, cgContext)
+                            CTLineDraw(charRegLine, cgContext)
                             
                             let boldAttrs: [NSAttributedString.Key: Any] = [
                                 .font: boldFont,
                                 .foregroundColor: nsColor.withAlphaComponent(boldAlpha)
                             ]
                             let boldAttrString = NSAttributedString(string: item.char, attributes: boldAttrs)
-                            let boldLine = CTLineCreateWithAttributedString(boldAttrString)
+                            let charBoldLine = CTLineCreateWithAttributedString(boldAttrString)
                             cgContext.textPosition = CGPoint(x: currentX, y: baselineY)
-                            CTLineDraw(boldLine, cgContext)
+                            CTLineDraw(charBoldLine, cgContext)
                         }
                     }
                 }

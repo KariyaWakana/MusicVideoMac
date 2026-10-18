@@ -5,6 +5,7 @@ import AppKit
 struct AlbumSession {
     let id = UUID()
     var meta = AlbumMetadata()
+    var preferences = AlbumPreferences()
     var coverImage: NSImage?
     var imageToCrop: NSImage?
     var searchTerm = ""

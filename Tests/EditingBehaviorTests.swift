@@ -136,9 +136,9 @@ final class EditingBehaviorTests: XCTestCase {
             defaults.set(true, forKey: "useCustomColors"); defaults.set(true, forKey: "separateDiscColors")
             let model = AppViewModel(defaults: defaults); model.meta = fixture()
             let chapter = AlbumChapter(title: "Work"); model.meta.chapters = [chapter]; model.meta.tracks[0].chapterID = chapter.id
-            defaults.set(false, forKey: "useCustomColors")
+            model.albumPreferences.appearance.useCustomColors = false
             model.enableChapterColors()
-            XCTAssertTrue(defaults.bool(forKey: "useCustomColors")); XCTAssertTrue(model.meta.separateChapterColors)
+            XCTAssertTrue(model.albumPreferences.appearance.useCustomColors); XCTAssertTrue(model.meta.separateChapterColors)
             model.discBgColors = ["1": [1, 0, 0], "2": [0, 1, 0]]
             XCTAssertNil(model.renderMetadata().discBgColors)
             XCTAssertNil(model.renderMetadata(for: 2).overrideBgColor)

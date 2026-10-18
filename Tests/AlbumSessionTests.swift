@@ -14,6 +14,118 @@ final class AlbumSessionTests: XCTestCase {
         }
     }
 
+    func testMissingDiscTagsUseDiscOneForSelectionAndIndependentPalettes() {
+        withModel { model, defaults in
+            XCTAssertTrue(model.meta.discs.isEmpty)
+            model.meta.tracks = [Track(title: "Untagged", filePath: "/one", duration: 1),
+                                 Track(title: "Tagged", filePath: "/two", discNumber: 2, duration: 1)]
+            XCTAssertEqual(model.meta.discs, [1, 2])
+            XCTAssertEqual(model.meta.discHeading(for: 1)?.title, "Disc 1")
+            model.albumPreferences.appearance.useCustomColors = true
+            model.albumPreferences.appearance.separateDiscColors = true
+            model.discColorBinding(disc: 1, text: false).wrappedValue = [0.2, 0.3, 0.4]
+            let first = model.renderMetadata(for: 1)
+            XCTAssertEqual(first.tracks.map(\.title), ["Untagged"])
+            XCTAssertEqual(first.overrideBgColor, [0.2, 0.3, 0.4])
+            model.meta.tracks.removeLast()
+            XCTAssertEqual(model.meta.discs, [1])
+            XCTAssertNil(model.renderMetadata(for: 1).overrideBgColor,
+                         "A retained multi-disc palette must not apply to a single-disc album")
+        }
+    }
+
+    func testTracklistPreparationPreservesSourceOrderBlankNumbersAndDiscFiltering() {
+        var meta = AlbumMetadata()
+        meta.tracks = [Track(title: "Opening", filePath: "/a", duration: 1),
+                       Track(title: "Wait", filePath: "/b", discNumber: 1, duration: 1, detectedBlank: true),
+                       Track(title: "Wait 2", filePath: "/c", discNumber: 1, duration: 1, detectedBlank: true),
+                       Track(title: "Second disc", filePath: "/d", discNumber: 2, duration: 1),
+                       Track(title: "Return", filePath: "/e", discNumber: 1, duration: 1)]
+        let all = meta.tracklistRows()
+        XCTAssertEqual(all.map(\.id), meta.tracks.map(\.id))
+        XCTAssertEqual(all.map(\.sourceIndex), [0, 1, 2, 3, 4])
+        XCTAssertEqual(all.map(\.numberInDisc), [1, 2, 3, 1, 4])
+        XCTAssertEqual(all.map(\.startsDisc), [true, false, false, true, true])
+        XCTAssertEqual(all.map(\.startsBlankInterval), [false, true, false, false, false])
+        let first = meta.tracklistRows(for: 1)
+        XCTAssertEqual(first.map(\.sourceIndex), [0, 1, 2, 4])
+        XCTAssertEqual(first.map(\.displayIndex), [0, 1, 2, 3])
+        XCTAssertEqual(first.map(\.numberInDisc), [1, 2, 3, 4])
+        XCTAssertEqual(first.map(\.startsDisc), [true, false, false, false])
+        XCTAssertTrue(meta.tracklistRows(for: 9).isEmpty)
+        meta.tracks[0].coverOnlyOverride = true
+        XCTAssertEqual(meta.tracklistRows(for: 1).map(\.startsBlankInterval), [true, false, false, false])
+    }
+
+    func testAlbumPreferencesAreIsolatedEvenWhenModelsShareOneDefaultsSuite() {
+        withModel { first, defaults in
+            let second = AppViewModel(defaults: defaults)
+            let before = defaults.dictionaryRepresentation()
+            first.albumPreferences.appearance.titleFontSize = 92
+            first.albumPreferences.export.container = .mov
+            XCTAssertEqual(second.albumPreferences, .factory)
+            XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary,
+                           "Current edits must not write legacy working preferences")
+            first.resetAll()
+            XCTAssertEqual(first.albumPreferences, .factory)
+        }
+    }
+
+    func testGlobalDefaultsAffectFutureSessionsWithoutChangingCurrentEdits() {
+        withModel { model, defaults in
+            model.meta.tracks = [Track(title: "Song", filePath: "/song", duration: 1)]
+            model.albumPreferences.appearance.titleFontSize = 88
+            model.markCurrentEditsSaved()
+            model.updateSettings(scope: .defaults) { $0.appearance.titleFontSize = 72 }
+            XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 88)
+            XCTAssertFalse(model.hasUnsavedChanges)
+            let next = AppViewModel(defaults: defaults)
+            XCTAssertEqual(next.albumPreferences.appearance.titleFontSize, 72)
+            model.resetAll()
+            XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 72)
+        }
+    }
+
+    func testRenderQueueFreezesSessionSettingsWithoutReadingLegacyWorkingValues() throws {
+        try withModel { model, defaults in
+            defaults.set(12, forKey: "titleFontSize")
+            model.albumPreferences.appearance.titleFontSize = 88
+            model.albumPreferences.export.resolution = .sd
+            model.albumPreferences.export.frameRate = 60
+            let config = RenderConfiguration(album: model.albumPreferences, performanceDefaults: defaults)
+            let queue = RenderQueueManager(notificationsEnabled: false, renderer: { _, _, _ in })
+            let output = FileManager.default.temporaryDirectory.appendingPathComponent("MVTypedQueue-\(UUID()).mp4")
+            let job = try queue.enqueueSnapshot(meta: model.meta, coverImage: nil, configuration: config,
+                outputURL: output, securityScopedURL: nil).get()
+            model.albumPreferences.appearance.titleFontSize = 40
+            model.resetAll()
+            XCTAssertEqual(job.configuration.frame.titleFontSize, 88)
+            XCTAssertEqual(job.configuration.resolution, .sd)
+            XCTAssertEqual(job.configuration.frameRate, 60)
+        }
+    }
+
+    func testSessionSettingsSaveAndReopenWithoutLeakingIntoDefaults() throws {
+        try withModel { model, defaults in
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MVTypedSettings-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let track = Track(title: "Song", filePath: directory.appendingPathComponent("song.wav").path, duration: 1)
+            model.activeAlbumDirectory = directory; model.meta.tracks = [track]
+            model.albumPreferences.appearance.layout = .right
+            model.albumPreferences.appearance.titleFontSize = 92
+            model.albumPreferences.export.container = .mov
+            let expected = model.albumPreferences
+            XCTAssertTrue(model.saveAlbumSettings())
+            let reopened = AppViewModel(defaults: defaults)
+            XCTAssertEqual(reopened.albumPreferences, .factory)
+            reopened.activeAlbumDirectory = directory; reopened.meta.tracks = [track]
+            XCTAssertNotNil(reopened.loadAlbumSettings())
+            XCTAssertEqual(reopened.albumPreferences, expected)
+            XCTAssertFalse(reopened.hasUnsavedChanges)
+        }
+    }
+
     func testResetReplacesAllAlbumStateAndIdentity() {
         withModel { model, _ in
             let originalID = model.sessionID
@@ -76,7 +188,7 @@ final class AlbumSessionTests: XCTestCase {
 
     func testDiscAndChapterBindingsCannotCrossSessionEvenWhenIDsAreReused() {
         withModel { model, defaults in
-            defaults.set(true, forKey: "useCustomColors"); defaults.set(true, forKey: "separateDiscColors")
+            model.albumPreferences.appearance.useCustomColors = true; model.albumPreferences.appearance.separateDiscColors = true
             let chapter = AlbumChapter(title: "Work")
             let tracks = [Track(title: "One", filePath: "/one", discNumber: 1, duration: 1, chapterID: chapter.id),
                           Track(title: "Two", filePath: "/two", discNumber: 2, duration: 1)]
@@ -95,7 +207,7 @@ final class AlbumSessionTests: XCTestCase {
 
     func testDiscBindingChecksCurrentModeMembershipAndColorShape() {
         withModel { model, defaults in
-            defaults.set(true, forKey: "useCustomColors"); defaults.set(true, forKey: "separateDiscColors")
+            model.albumPreferences.appearance.useCustomColors = true; model.albumPreferences.appearance.separateDiscColors = true
             model.meta.tracks = [Track(title: "One", filePath: "/one", discNumber: 1, duration: 1)]
             let color = model.discColorBinding(disc: 1, text: false)
             color.wrappedValue = [0, 0, 0]
@@ -105,9 +217,9 @@ final class AlbumSessionTests: XCTestCase {
             XCTAssertEqual(model.discBgColors["1"], [0.2, 0.3, 0.4])
             color.wrappedValue = [1]
             XCTAssertEqual(model.discBgColors["1"], [0.2, 0.3, 0.4])
-            defaults.set(false, forKey: "separateDiscColors"); color.wrappedValue = [1, 1, 1]
+            model.albumPreferences.appearance.separateDiscColors = false; color.wrappedValue = [1, 1, 1]
             XCTAssertEqual(model.discBgColors["1"], [0.2, 0.3, 0.4])
-            defaults.set(true, forKey: "separateDiscColors")
+            model.albumPreferences.appearance.separateDiscColors = true
             model.discColorBinding(disc: 9, text: false).wrappedValue = [1, 1, 1]
             XCTAssertNil(model.discBgColors["9"])
         }
@@ -140,14 +252,14 @@ final class AlbumSessionTests: XCTestCase {
     func testPreferenceUndoUsesInjectedStoreAndCannotCrossSession() {
         withModel { model, defaults in
             let undo = UndoManager(); undo.groupsByEvent = false
-            defaults.set(80.0, forKey: "titleFontSize")
+            model.albumPreferences.appearance.titleFontSize = 80.0
             undo.beginUndoGrouping()
-            model.registerAppStorageUndo(undoManager: undo, key: "titleFontSize", oldValue: 64.0, newValue: 80.0)
+            model.registerPreferenceUndo(undoManager: undo, key: "titleFontSize", oldValue: 64.0, newValue: 80.0)
             undo.endUndoGrouping()
-            undo.undo(); XCTAssertEqual(defaults.double(forKey: "titleFontSize"), 64)
-            undo.redo(); XCTAssertEqual(defaults.double(forKey: "titleFontSize"), 80)
-            model.resetAll(); defaults.set(70.0, forKey: "titleFontSize")
-            undo.undo(); XCTAssertEqual(defaults.double(forKey: "titleFontSize"), 70)
+            undo.undo(); XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 64)
+            undo.redo(); XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 80)
+            model.resetAll(); model.albumPreferences.appearance.titleFontSize = 70.0
+            undo.undo(); XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 70)
         }
     }
 
@@ -169,7 +281,7 @@ final class AlbumSessionTests: XCTestCase {
             let key = AlbumPreferenceStore.globalKey("titleFontSize")
             defaults.set(80.0, forKey: key)
             undo.beginUndoGrouping()
-            model.registerAppStorageUndo(undoManager: undo, key: key, oldValue: 64.0, newValue: 80.0)
+            model.registerPreferenceUndo(undoManager: undo, key: key, oldValue: 64.0, newValue: 80.0)
             undo.endUndoGrouping()
             model.resetAll()
             undo.undo(); XCTAssertEqual(defaults.double(forKey: key), 64)

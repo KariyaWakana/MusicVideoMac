@@ -130,8 +130,41 @@ struct AlbumMetadata: Equatable {
         let credit = effectiveArtist(for: track)
         return compilation || credit != artist.trimmingCharacters(in: .whitespacesAndNewlines) ? credit : ""
     }
+    /// Untagged tracks belong to Disc 1 in both editing and rendering.
+    var discs: [Int] { Array(Set(tracks.map { $0.discNumber ?? 1 })).sorted() }
+
+    struct TracklistRow: Identifiable {
+        let id: UUID
+        let sourceIndex: Int
+        let displayIndex: Int
+        let disc: Int
+        let numberInDisc: Int
+        let startsDisc: Bool
+        let startsBlankInterval: Bool
+    }
+
+    /// Prepare indices and numbering once, retaining the existing rule that
+    /// blank audio occupies a track number even when its row is collapsed.
+    func tracklistRows(for disc: Int? = nil) -> [TracklistRow] {
+        var rows: [TracklistRow] = []
+        var counts: [Int: Int] = [:]
+        for (sourceIndex, track) in tracks.enumerated() {
+            let currentDisc = track.discNumber ?? 1
+            guard disc == nil || currentDisc == disc else { continue }
+            let number = counts[currentDisc, default: 0] + 1
+            counts[currentDisc] = number
+            let previous = rows.last.map { tracks[$0.sourceIndex] }
+            let startsDisc = previous == nil || (previous?.discNumber ?? 1) != currentDisc
+            rows.append(TracklistRow(id: track.id, sourceIndex: sourceIndex,
+                displayIndex: rows.count, disc: currentDisc, numberInDisc: number,
+                startsDisc: startsDisc,
+                startsBlankInterval: track.isCoverOnly && (startsDisc || previous?.isCoverOnly != true)))
+        }
+        return rows
+    }
+
     func discHeading(for disc: Int) -> (title: String, note: String)? {
-        let discs = Set(tracks.map { $0.discNumber ?? 1 })
+        let discs = self.discs
         guard discs.contains(disc) else { return nil }
         let name = discNames[String(disc)]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !name.isEmpty { return ("Disc \(disc)", name) }
@@ -404,17 +437,8 @@ enum AlbumPreferenceStore {
     nonisolated private static let globalPrefix = "albumDefault."
     private static let migrationKey = "albumDefaultsMigrationVersion"
 
-    static let keys = [
-        "videoResolution", "videoFramerate", "outputFormat", "audioQuality",
-        "layoutMode", "verticalAlignment", "metadataPosition", "isCompilation",
-        "trackNumberStyle", "coverScale", "fontFamily", "customFontName",
-        "titleFontSize", "subtitleFontSize", "trackFontSize", "useCustomColors",
-        "separateDiscColors", "customBgColorR", "customBgColorG", "customBgColorB",
-        "customTextColorR", "customTextColorG", "customTextColorB",
-        "discLabelPosition", "discTransitionDuration"
-    ]
-
-    static let appearanceKeys = Array(keys.dropFirst(4))
+    static let keys = AlbumPreferences.keys
+    static let appearanceKeys = AlbumPreferences.appearanceKeys
 
     nonisolated static func globalKey(_ key: String) -> String {
         globalPrefix + key
@@ -436,57 +460,10 @@ enum AlbumPreferenceStore {
         defaults.set(1, forKey: migrationKey)
     }
 
-    static func resetCurrentFromGlobalDefaults(in defaults: UserDefaults = .standard) {
-        prepareGlobalDefaults(in: defaults)
-        for key in keys {
-            defaults.set(
-                defaults.object(forKey: globalKey(key)) ?? factoryValue(for: key),
-                forKey: key
-            )
-        }
-    }
-
-    static func saveCurrentAppearanceAsGlobalDefaults(in defaults: UserDefaults = .standard) {
-        for key in appearanceKeys {
-            defaults.set(defaults.object(forKey: key) ?? factoryValue(for: key), forKey: globalKey(key))
-        }
-    }
-
-    static func restoreCurrentFactoryDefaults(in defaults: UserDefaults = .standard) {
-        for key in keys {
-            defaults.set(factoryValue(for: key), forKey: key)
-        }
-    }
-
-    static func restoreGlobalFactoryDefaults(in defaults: UserDefaults = .standard) {
-        for key in keys {
-            defaults.set(factoryValue(for: key), forKey: globalKey(key))
-        }
-    }
-
     private static func factoryValue(for key: String) -> Any {
-        switch key {
-        case "videoResolution": return "1080p"
-        case "videoFramerate": return 30
-        case "outputFormat": return "mp4"
-        case "audioQuality": return "AAC"
-        case "layoutMode": return "Left"
-        case "verticalAlignment": return "Center"
-        case "metadataPosition": return "Top"
-        case "isCompilation": return false
-        case "trackNumberStyle": return 0
-        case "coverScale": return 1.0
-        case "fontFamily": return "Lexend"
-        case "customFontName": return ""
-        case "titleFontSize": return 64.0
-        case "subtitleFontSize": return 20.0
-        case "trackFontSize": return 24.0
-        case "useCustomColors", "separateDiscColors": return false
-        case "customBgColorR", "customBgColorG", "customBgColorB": return 0.2
-        case "customTextColorR", "customTextColorG", "customTextColorB": return 1.0
-        case "discLabelPosition": return "Right of Title"
-        case "discTransitionDuration": return 3.0
-        default: preconditionFailure("Unknown album preference key: \(key)")
+        guard let value = AlbumPreferences.factory.storageValues[key] else {
+            preconditionFailure("Unknown album preference key: \(key)")
         }
+        return value
     }
 }

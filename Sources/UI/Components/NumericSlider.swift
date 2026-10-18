@@ -1,11 +1,11 @@
 import SwiftUI
 
 private struct FinishTextEditingKey: EnvironmentKey {
-    static let defaultValue: () -> Void = {}
+    static let defaultValue: @MainActor @Sendable () -> Void = {}
 }
 
 extension EnvironmentValues {
-    var finishTextEditing: () -> Void {
+    var finishTextEditing: @MainActor @Sendable () -> Void {
         get { self[FinishTextEditingKey.self] }
         set { self[FinishTextEditingKey.self] = newValue }
     }
@@ -14,7 +14,7 @@ extension EnvironmentValues {
 // This is a background hit target, not an event monitor. Controls above it keep
 // their own clicks; only genuinely empty space ends editing in this workspace.
 struct EditingFocusBackground: NSViewRepresentable {
-    var finishEditing: () -> Void
+    var finishEditing: @MainActor @Sendable () -> Void
 
     func makeNSView(context: Context) -> EmptySpaceView {
         let view = EmptySpaceView()
@@ -31,7 +31,7 @@ struct EditingFocusBackground: NSViewRepresentable {
     }
 
     final class EmptySpaceView: NSView {
-        var finishEditing: () -> Void = {}
+        var finishEditing: @MainActor @Sendable () -> Void = {}
         override func mouseDown(with event: NSEvent) { finishEditing() }
     }
 }
@@ -42,7 +42,7 @@ struct NumericSlider: View {
     @Binding var value: Double
     var range: ClosedRange<Double>
 
-    var appStorageKey: String
+    var preferenceKey: String
     var defaultValue: Double
     var viewModel: AppViewModel
 
@@ -63,9 +63,9 @@ struct NumericSlider: View {
                     editingSessionID = viewModel.sessionID
                 } else {
                     defer { initialValue = nil; editingSessionID = nil }
-                    guard !AlbumPreferenceStore.keys.contains(appStorageKey) || editingSessionID == viewModel.sessionID else { return }
+                    guard !AlbumPreferenceStore.keys.contains(preferenceKey) || editingSessionID == viewModel.sessionID else { return }
                     if let old = initialValue, old != value {
-                        viewModel.registerSliderUndo(undoManager: undoManager, key: appStorageKey, oldValue: old, newValue: value)
+                        viewModel.registerSliderUndo(undoManager: undoManager, key: preferenceKey, oldValue: old, newValue: value)
                     }
                 }
             }
@@ -106,6 +106,6 @@ struct NumericSlider: View {
         let old = value
         guard old != defaultValue else { return }
         value = defaultValue
-        viewModel.registerSliderUndo(undoManager: undoManager, key: appStorageKey, oldValue: old, newValue: defaultValue)
+        viewModel.registerSliderUndo(undoManager: undoManager, key: preferenceKey, oldValue: old, newValue: defaultValue)
     }
 }

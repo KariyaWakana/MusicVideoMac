@@ -63,26 +63,26 @@ enum AlbumSettingsValidator {
                 warnings.append(L10n.format("Ignored invalid %@.", L10n.text(name)))
             }
         }
-        number(\.coverScale, 0.5...1.5, "cover scale")
+        number(\.coverScale, AlbumAppearance.coverScaleRange, "cover scale")
         for key in [\AlbumSettingsData.titleFontSize, \.subtitleFontSize, \.trackFontSize] {
-            number(key, 1...512, "font size")
+            number(key, AlbumAppearance.fontSizeRange, "font size")
         }
         for key in [\AlbumSettingsData.bgR, \.bgG, \.bgB, \.textR, \.textG, \.textB] {
-            number(key, 0...1, "color component")
+            number(key, AlbumAppearance.colorRange, "color component")
         }
-        number(\.discTransitionDuration, 0...10, "disc transition duration")
-        choice(\.layoutMode, ["Left", "Center", "Right"], "layout")
-        choice(\.verticalAlignment, ["Top", "Center", "Bottom", "Split"], "vertical alignment")
-        choice(\.metadataPosition, ["Top", "Bottom", "Split"], "metadata position")
-        choice(\.discLabelPosition, ["Hidden", "Right of Title", "Left of Title", "Subtitle", "Above Tracks"], "disc label position")
-        choice(\.videoResolution, ["480p", "1080p", "4K"], "resolution")
-        choice(\.outputFormat, ["mp4", "mov"], "output format")
-        choice(\.audioQuality, ["AAC", "Lossless"], "audio quality")
+        number(\.discTransitionDuration, AlbumAppearance.discTransitionRange, "disc transition duration")
+        choice(\.layoutMode, AlbumAppearance.Layout.allCases.map(\.rawValue), "layout")
+        choice(\.verticalAlignment, AlbumAppearance.VerticalAlignment.allCases.map(\.rawValue), "vertical alignment")
+        choice(\.metadataPosition, AlbumAppearance.MetadataPosition.allCases.map(\.rawValue) + ["Split"], "metadata position")
+        choice(\.discLabelPosition, AlbumAppearance.DiscLabelPosition.allCases.map(\.rawValue), "disc label position")
+        choice(\.videoResolution, AlbumExportProfile.Resolution.allCases.map(\.rawValue), "resolution")
+        choice(\.outputFormat, AlbumExportProfile.Container.allCases.map(\.rawValue), "output format")
+        choice(\.audioQuality, AlbumExportProfile.AudioQuality.allCases.map(\.rawValue), "audio quality")
         choice(\.cjkVariant, ["Auto", "SC", "TC", "JP", "KR"], "CJK variant")
-        if let n = value.videoFramerate, !(1...120).contains(n) {
+        if let n = value.videoFramerate, !AlbumExportProfile.frameRateRange.contains(n) {
             value.videoFramerate = nil; warnings.append(L10n.text("Ignored invalid frame rate."))
         }
-        if let n = value.trackNumberStyle, !(0...3).contains(n) {
+        if let n = value.trackNumberStyle, AlbumAppearance.TrackNumbers(rawValue: n) == nil {
             value.trackNumberStyle = nil; warnings.append(L10n.text("Ignored invalid track numbering."))
         }
         if value.audioQuality == "Lossless", value.outputFormat != "mov" {

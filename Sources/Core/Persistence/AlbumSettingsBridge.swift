@@ -4,19 +4,13 @@ import AppKit
 struct AlbumPreferenceSnapshot: Equatable {
     var values: [String: Any]
 
+    init(preferences: AlbumPreferences) { values = preferences.storageValues }
+
     @MainActor
     init(defaults: UserDefaults, global: Bool = false) {
         values = [:]
         for key in AlbumPreferenceStore.keys {
             values[key] = defaults.object(forKey: global ? AlbumPreferenceStore.globalKey(key) : key)
-        }
-    }
-
-    @MainActor
-    func apply(to defaults: UserDefaults) {
-        for key in AlbumPreferenceStore.keys {
-            if let value = values[key] { defaults.set(value, forKey: key) }
-            else { defaults.removeObject(forKey: key) }
         }
     }
 
@@ -30,12 +24,12 @@ struct AlbumEditSnapshot: Equatable {
     let cover: NSImage?
     let discBackgrounds: [String: [Double]]
     let discTexts: [String: [Double]]
-    let preferences: AlbumPreferenceSnapshot
+    let preferences: AlbumPreferences
 
-    init(session: AlbumSession, preferences: AlbumPreferenceSnapshot) {
+    init(session: AlbumSession) {
         meta = session.meta; cover = session.coverImage
         discBackgrounds = session.discBgColors; discTexts = session.discTextColors
-        self.preferences = preferences
+        preferences = session.preferences
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -45,6 +39,7 @@ struct AlbumEditSnapshot: Equatable {
 }
 
 /// Shared mapping for staging, current-session restoration, and saving.
+@MainActor
 enum AlbumSettingsBridge {
     private static let strings: [(String, WritableKeyPath<AlbumSettingsData, String?>)] = [
         ("layoutMode", \.layoutMode), ("verticalAlignment", \.verticalAlignment), ("metadataPosition", \.metadataPosition),

@@ -80,7 +80,7 @@ struct ColorExtractor {
         let schemes: [Scheme]
         init(_ schemes: [Scheme]) { self.schemes = schemes }
     }
-    private static let cache: NSCache<NSImage, PaletteBox> = {
+    @MainActor private static let cache: NSCache<NSImage, PaletteBox> = {
         let cache = NSCache<NSImage, PaletteBox>(); cache.countLimit = 4; return cache
     }()
 
@@ -172,7 +172,7 @@ struct ColorExtractor {
             .map { Swatch(color: $0.element.lab.color(), population: $0.element.weight / total) }
     }
 
-    static func recommendedSchemes(from image: NSImage?) -> [Scheme] {
+    @MainActor static func recommendedSchemes(from image: NSImage?) -> [Scheme] {
         guard let image else { return [fallback] }
         if let cached = cache.object(forKey: image) { return cached.schemes }
         let colors = palette(from: image)

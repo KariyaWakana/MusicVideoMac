@@ -872,7 +872,7 @@ final class CoreBehaviorTests: XCTestCase {
         defaults.set(0.15, forKey: "customBgColorR")
         defaults.set(0.25, forKey: "customBgColorG")
         defaults.set(0.35, forKey: "customBgColorB")
-        let model = AppViewModel(defaults: testDefaults)
+        let model = AppViewModel(defaults: defaults)
         let work = AlbumChapter(title: "Work", backgroundColor: [0.8, 0.3, 0.2])
         model.meta.chapters = [work]
         model.meta.tracks = [Track(title: "I", filePath: "", discNumber: 1, duration: 1, chapterID: work.id),
@@ -881,7 +881,7 @@ final class CoreBehaviorTests: XCTestCase {
         for enabled in [false, true, false, true] {
             model.meta.separateChapterColors = enabled
             for disc: Int? in [nil, 1, 2] {
-                let snapshot = model.renderMetadata(for: disc, defaults: defaults)
+                let snapshot = model.renderMetadata(for: disc)
                 XCTAssertNil(snapshot.discBgColors)
                 XCTAssertNil(snapshot.overrideBgColor)
                 let frame = FrameView(meta: snapshot, coverImage: nil, currentTrackIndex: 0, bgColor: .black,
@@ -891,7 +891,7 @@ final class CoreBehaviorTests: XCTestCase {
                 for (actual, target) in zip(rgb.components, expected) { XCTAssertEqual(actual, target, accuracy: 0.0001) }
             }
         }
-        let queued = model.renderMetadata(defaults: defaults)
+        let queued = model.renderMetadata()
         model.meta.separateChapterColors = false
         XCTAssertTrue(queued.separateChapterColors, "Queued metadata is a snapshot")
         defaults.set(false, forKey: "useCustomColors")
@@ -917,7 +917,7 @@ final class CoreBehaviorTests: XCTestCase {
         defaults.set(0.95, forKey: "customTextColorR")
         defaults.set(0.85, forKey: "customTextColorG")
         defaults.set(0.75, forKey: "customTextColorB")
-        let model = AppViewModel(defaults: testDefaults)
+        let model = AppViewModel(defaults: defaults)
         let chapter = AlbumChapter(title: "Work", backgroundColor: [0.2, 0.3, 0.4])
         model.meta.chapters = [chapter]
         model.meta.separateChapterColors = true
@@ -926,8 +926,8 @@ final class CoreBehaviorTests: XCTestCase {
         model.discBgColors = ["1": [0, 0, 0], "2": [0.7, 0.2, 0.1]]
         model.discTextColors = ["1": [1, 1, 1], "2": [0.9, 0.8, 0.7]]
         let config = FrameViewConfig(defaults: defaults)
-        let all = FrameView(meta: model.renderMetadata(defaults: defaults), coverImage: nil, currentTrackIndex: 1, bgColor: .black, scale: 1, config: config)
-        let single = FrameView(meta: model.renderMetadata(for: 2, defaults: defaults), coverImage: nil, currentTrackIndex: 0, bgColor: .black, scale: 1, config: config)
+        let all = FrameView(meta: model.renderMetadata(), coverImage: nil, currentTrackIndex: 1, bgColor: .black, scale: 1, config: config)
+        let single = FrameView(meta: model.renderMetadata(for: 2), coverImage: nil, currentTrackIndex: 0, bgColor: .black, scale: 1, config: config)
         for text in [true, false] {
             let a = try XCTUnwrap(ColorExtractor.RGB(NSColor(all.colorForTrack(1, text: text)).cgColor))
             let b = try XCTUnwrap(ColorExtractor.RGB(NSColor(single.colorForTrack(0, text: text)).cgColor))
@@ -936,15 +936,15 @@ final class CoreBehaviorTests: XCTestCase {
             for (x, y) in zip(a.components, expected) { XCTAssertEqual(x, y, accuracy: 0.0001) }
         }
         model.meta.chapters[0].backgroundColor = nil
-        let inherited = FrameView(meta: model.renderMetadata(for: 2, defaults: defaults), coverImage: nil, currentTrackIndex: 0, bgColor: .black, scale: 1, config: config)
+        let inherited = FrameView(meta: model.renderMetadata(for: 2), coverImage: nil, currentTrackIndex: 0, bgColor: .black, scale: 1, config: config)
         let rgb = try XCTUnwrap(ColorExtractor.RGB(NSColor(inherited.effectiveBgColor).cgColor))
         XCTAssertEqual(rgb.r, 0.15, accuracy: 0.0001)
         // Chapter mode also applies to ungrouped tracks on another disc.
         model.meta.tracks[1].chapterID = nil
-        let subset = model.renderMetadata(for: 2, defaults: defaults)
+        let subset = model.renderMetadata(for: 2)
         XCTAssertNil(subset.overrideBgColor)
         model.meta.removeChapter(chapter.id)
-        XCTAssertEqual(model.renderMetadata(for: 2, defaults: defaults).overrideBgColor, [0.7, 0.2, 0.1])
+        XCTAssertEqual(model.renderMetadata(for: 2).overrideBgColor, [0.7, 0.2, 0.1])
     }
 
     @MainActor
@@ -955,7 +955,7 @@ final class CoreBehaviorTests: XCTestCase {
         defaults.set(true, forKey: "useCustomColors")
         defaults.set(true, forKey: "separateDiscColors")
         defaults.set(0.25, forKey: "customBgColorR")
-        let model = AppViewModel(defaults: testDefaults)
+        let model = AppViewModel(defaults: defaults)
         let secret = AlbumChapter(title: "Secret Track")
         model.meta.chapters = [secret]
         model.meta.separateChapterColors = true
@@ -968,19 +968,20 @@ final class CoreBehaviorTests: XCTestCase {
             let frame = FrameView(meta: meta, coverImage: nil, currentTrackIndex: index, bgColor: .black, scale: 1, config: config)
             return try XCTUnwrap(ColorExtractor.RGB(NSColor(frame.colorForTrack(index, text: false)).cgColor)).r
         }
-        let all = model.renderMetadata(defaults: defaults)
+        let all = model.renderMetadata()
         XCTAssertEqual(try red(all, 0), 0.25, accuracy: 0.0001)
         XCTAssertEqual(try red(all, 1), 0.25, accuracy: 0.0001)
         XCTAssertEqual(try red(all, 2), 0.25, accuracy: 0.0001)
-        XCTAssertEqual(try red(model.renderMetadata(for: 2, defaults: defaults), 0), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(try red(model.renderMetadata(for: 2), 0), 0.25, accuracy: 0.0001)
         model.meta.chapters[0].backgroundColor = [0.5, 0.5, 0.5]
-        XCTAssertEqual(try red(model.renderMetadata(defaults: defaults), 1), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(try red(model.renderMetadata(), 1), 0.5, accuracy: 0.0001)
         // A true single-disc album ignores leftover disc colors, unlike an export subset.
         model.meta.tracks.removeLast()
-        XCTAssertEqual(try red(model.renderMetadata(defaults: defaults), 0), 0.25, accuracy: 0.0001)
-        XCTAssertEqual(try red(model.renderMetadata(defaults: defaults), 1), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(try red(model.renderMetadata(), 0), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(try red(model.renderMetadata(), 1), 0.5, accuracy: 0.0001)
     }
 
+    @MainActor
     func testChapterCreditsPreferInlineAndFallBackWithoutLosingText() throws {
         for mode in ["Left", "Right", "Center"] {
             var (meta, config) = creditFixture(layout: mode, count: 3)
@@ -1020,6 +1021,7 @@ final class CoreBehaviorTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testChapterInlineThresholdUsesAvailableColumnWidth() throws {
         var (meta, config) = creditFixture(count: 1)
         config.trackFontSize = 24
@@ -1171,6 +1173,7 @@ final class CoreBehaviorTests: XCTestCase {
         XCTAssertNotNil(blue)
     }
 
+    @MainActor
     func testWhiteBackgroundDoesNotDiscardBlueGradientAndTransparentPixels() {
         let image = paletteImage { x, y in
             if x < 80 { return (255, 255, 255, 255) }
@@ -1214,21 +1217,23 @@ final class CoreBehaviorTests: XCTestCase {
         let suite = "PaletteTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let model = AppViewModel(defaults: testDefaults)
+        let model = AppViewModel(defaults: defaults)
         model.meta.tracks = [Track(title: "A", filePath: "a", discNumber: 1, duration: 1), Track(title: "B", filePath: "b", discNumber: 2, duration: 1)]
         model.discBgColors = ["1": [0.1, 0.2, 0.3], "2": [0.3, 0.2, 0.1]]
         model.discTextColors = ["1": [0.7, 0.8, 0.9], "2": [0.9, 0.8, 0.7]]
-        model.applyCoverScheme(ColorExtractor.fallback, disc: 2, defaults: defaults)
+        model.applyCoverScheme(ColorExtractor.fallback, disc: 2)
         XCTAssertEqual(model.discBgColors["1"], [0.1, 0.2, 0.3])
         XCTAssertEqual(model.discTextColors["1"], [0.7, 0.8, 0.9])
         XCTAssertEqual(model.discBgColors["2"], ColorExtractor.fallback.background.components)
-        model.applyCoverScheme(ColorExtractor.fallback, defaults: defaults)
+        model.applyCoverScheme(ColorExtractor.fallback)
         let snapshot = defaults.dictionaryRepresentation()
+        let savedAppearance = model.albumPreferences
         model.coverImage = paletteImage { _, _ in (255, 255, 255, 255) }
         _ = ColorExtractor.recommendedSchemes(from: model.coverImage)
         XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, snapshot as NSDictionary)
         XCTAssertEqual(model.discBgColors["1"], [0.1, 0.2, 0.3])
-        var config = FrameViewConfig(defaults: defaults)
+        XCTAssertEqual(model.albumPreferences, savedAppearance)
+        var config = model.frameConfig
         let manual = FrameView(meta: model.meta, coverImage: model.coverImage, currentTrackIndex: 0, bgColor: .red, scale: 1, config: config)
         let manualRGB = ColorExtractor.RGB(NSColor(manual.effectiveBgColor).cgColor)!
         for (actual, expected) in zip(manualRGB.components, ColorExtractor.fallback.background.components) {
@@ -1264,6 +1269,7 @@ final class CoreBehaviorTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testAutomaticPaletteMatchesExportInBothRenderPaths() async throws {
         let (directory, meta) = try makeHiddenTrackFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1392,7 +1398,7 @@ final class CoreBehaviorTests: XCTestCase {
         XCTAssertEqual(frame.contentOpacity, 1)
         let viewModel = AppViewModel(defaults: testDefaults)
         viewModel.meta = meta
-        let editor = NSHostingView(rootView: MetadataEditorView(viewModel: viewModel).defaultAppStorage(testDefaults))
+        let editor = NSHostingView(rootView: MetadataEditorView(viewModel: viewModel).environment(viewModel).defaultAppStorage(testDefaults))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 680), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = editor
         editor.frame = NSRect(x: 0, y: 0, width: 780, height: 680)
@@ -1751,10 +1757,10 @@ final class CoreBehaviorTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "albumDefault.videoResolution"), "480p")
 
         defaults.set("4K", forKey: "albumDefault.videoResolution")
-        AlbumPreferenceStore.resetCurrentFromGlobalDefaults(in: defaults)
-        XCTAssertEqual(defaults.string(forKey: "videoResolution"), "4K")
+        let model = AppViewModel(defaults: defaults)
+        XCTAssertEqual(model.albumPreferences.export.resolution, .ultraHD)
 
-        defaults.set("1080p", forKey: "videoResolution")
+        model.albumPreferences.export.resolution = .hd
         XCTAssertEqual(defaults.string(forKey: "albumDefault.videoResolution"), "4K")
     }
 
@@ -1982,6 +1988,7 @@ extension CoreBehaviorTests {
         return (meta, config)
     }
 
+    @MainActor
     func testLongCreditsPreserveNamesAndPreferPersonBoundaries() throws {
         let (meta, config) = creditFixture()
         let layout = FrameTextLayout(meta: meta, config: config)
@@ -2004,6 +2011,7 @@ extension CoreBehaviorTests {
         XCTAssertFalse(block.lines.contains { $0.text.contains("\u{FFFD}") })
     }
 
+    @MainActor
     func testCreditPaginationPreservesOrderAndFitsBothColumns() {
         for mode in ["Left", "Right", "Center"] {
             var (meta, config) = creditFixture(layout: mode, count: 40)
@@ -2028,6 +2036,7 @@ extension CoreBehaviorTests {
         }
     }
 
+    @MainActor
     func testShortCreditsKeepInlineLayoutAndExtremeNamesReportOverflow() {
         var (meta, config) = creditFixture(count: 12)
         meta.artist = "Cornelius"
@@ -2245,6 +2254,7 @@ extension CoreBehaviorTests {
 }
 
 extension CoreBehaviorTests {
+    @MainActor
     func testLongCreditsExportWithHeightBasedPageTurnInBothRenderPaths() async throws {
         let (directory, audioMeta) = try makeHiddenTrackFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -2301,6 +2311,64 @@ extension CoreBehaviorTests {
     }
 
     @MainActor
+    func testLayoutMeasurementUsesCompleteConfigurationAndAutoFitPreservesOtherSizes() {
+        var (meta, config) = creditFixture(layout: "Right", count: 16)
+        meta.title = String(repeating: "Very long album title ", count: 20)
+        config.fontFamily = "Custom"; config.customFontName = "Helvetica"
+        config.verticalAlignment = "Split"; config.metadataPosition = "Bottom"
+        config.titleFontSize = 120; config.subtitleFontSize = 36; config.trackFontSize = 32
+        let before = config
+        let measured = FrameLayoutMeasurement.measure(meta: meta, config: config)
+        let rendered = FrameTextLayout(meta: meta, config: config)
+        XCTAssertEqual(measured.titleOverflow, rendered.titleOverflow)
+        XCTAssertEqual(measured.subtitleOverflow, rendered.subtitleOverflow)
+        XCTAssertEqual(measured.trackOverflow, rendered.trackOverflow)
+        let size = FrameLayoutMeasurement.autoFit(.title, meta: meta, config: config)
+        XCTAssertLessThanOrEqual(size, before.titleFontSize)
+        config.titleFontSize = size
+        XCTAssertTrue(size <= 10 || !FrameLayoutMeasurement.measure(meta: meta, config: config).titleOverflow)
+        XCTAssertEqual(config.subtitleFontSize, before.subtitleFontSize)
+        XCTAssertEqual(config.trackFontSize, before.trackFontSize)
+        XCTAssertEqual(config.customFontName, before.customFontName)
+    }
+
+    @MainActor
+    func testAlbumSettingBindingsKeepTheirSessionAndDefaultsScope() throws {
+        struct Probe: View {
+            @AlbumSetting private var size: Double
+            let capture: (Binding<Double>) -> Void
+            init(scope: AlbumPreferenceScope, capture: @escaping (Binding<Double>) -> Void) {
+                _size = AlbumSetting(\.appearance.titleFontSize, scope: scope)
+                self.capture = capture
+            }
+            var body: some View {
+                let _ = capture($size)
+                Text("Probe")
+            }
+        }
+        let model = AppViewModel(defaults: testDefaults)
+        var current: Binding<Double>?, global: Binding<Double>?
+        let host = NSHostingView(rootView: VStack {
+            Probe(scope: .current) { current = $0 }
+            Probe(scope: .defaults) { global = $0 }
+        }.environment(model))
+        host.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+        host.layoutSubtreeIfNeeded()
+        let oldCurrent = try XCTUnwrap(current)
+        let defaultBinding = try XCTUnwrap(global)
+        oldCurrent.wrappedValue = 88
+        XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 88)
+        XCTAssertEqual(model.globalSettings.appearance.titleFontSize, 64)
+        model.resetAll()
+        oldCurrent.wrappedValue = 99
+        XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 64)
+        XCTAssertEqual(oldCurrent.wrappedValue, 64)
+        defaultBinding.wrappedValue = 72
+        XCTAssertEqual(model.globalSettings.appearance.titleFontSize, 72)
+        XCTAssertEqual(model.albumPreferences.appearance.titleFontSize, 64)
+    }
+
+    @MainActor
     func testCreditOverflowSimulationMatchesRenderedLayout() {
         let (meta, fixtureConfig) = creditFixture(layout: "Center", count: 30)
         let viewModel = AppViewModel(defaults: testDefaults)
@@ -2315,8 +2383,7 @@ extension CoreBehaviorTests {
         config.isCompilation = fixtureConfig.isCompilation
         config.coverScale = fixtureConfig.coverScale
         let plan = FrameTextLayout(meta: meta, config: config)
-        let simulation = viewModel.simulateLayout(titleSize: config.titleFontSize, subtitleSize: config.subtitleFontSize, trackSize: config.trackFontSize,
-            fontFamily: config.fontFamily, layoutMode: config.layoutMode, trackNumberStyle: config.trackNumberStyle, isCompilation: config.isCompilation, coverScale: config.coverScale)
+        let simulation = FrameLayoutMeasurement.measure(meta: meta, config: config)
         XCTAssertEqual(simulation.titleOverflow, plan.titleOverflow)
         XCTAssertEqual(simulation.subtitleOverflow, plan.subtitleOverflow)
         XCTAssertEqual(simulation.trackOverflow, plan.trackOverflow)
@@ -2421,6 +2488,7 @@ extension CoreBehaviorTests {
         defaults.set(20.0, forKey: "subtitleFontSize")
         defaults.set(24.0, forKey: "trackFontSize")
         defaults.set(1.0, forKey: "coverScale")
+        model.albumPreferences = AlbumPreferences(defaults: defaults)
         return (model, defaults)
     }
 
@@ -2428,7 +2496,7 @@ extension CoreBehaviorTests {
     func testBlackRockShooterPreviewPhasesUseSavedSectionEntrance() throws {
         let (model, defaults) = blackRockShooterPreviewFixture()
         defer { defaults.removePersistentDomain(forName: "BRSPreviewRegression") }
-        let disc1 = model.renderMetadata(for: 1, defaults: defaults)
+        let disc1 = model.renderMetadata(for: 1)
         let normal = PreviewTrackChoices(meta: disc1, phase: 0, fallbackToAvailablePhase: true)
         let blank = PreviewTrackChoices(meta: disc1, phase: 1, fallbackToAvailablePhase: true)
         let hidden = PreviewTrackChoices(meta: disc1, phase: 2, fallbackToAvailablePhase: true)
@@ -2448,7 +2516,7 @@ extension CoreBehaviorTests {
         XCTAssertEqual(hiddenFrame.textLayout.page(containing: 25).indices, [25])
         XCTAssertFalse(disc1.isHiddenTrack(at: 25), "Preview must honor explicit entrances without changing automatic hidden-song labels")
 
-        let disc2 = model.renderMetadata(for: 2, defaults: defaults)
+        let disc2 = model.renderMetadata(for: 2)
         let nextDisc = PreviewTrackChoices(meta: disc2, phase: 2, fallbackToAvailablePhase: true)
         XCTAssertEqual(nextDisc.availablePhases, [0])
         XCTAssertEqual(nextDisc.phase, 0)
@@ -2528,7 +2596,7 @@ extension CoreBehaviorTests {
         }
         defaults.set(true, forKey: "useCustomColors")
         defer { if let previous { defaults.set(previous, forKey: "useCustomColors") } else { defaults.removeObject(forKey: "useCustomColors") } }
-        let model = AppViewModel(defaults: testDefaults)
+        let model = AppViewModel(defaults: defaults)
         model.meta.title = "雫・痕 オリジナルサウンドトラック"
         let a = AlbumChapter(title: "雫", backgroundColor: [0.04, 0.12, 0.23], textColor: [0.9, 0.9, 1])
         let b = AlbumChapter(title: "痕")

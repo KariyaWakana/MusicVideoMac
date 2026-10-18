@@ -6,27 +6,27 @@ struct LayoutSettingsForm: View {
     private let scope: AlbumPreferenceScope
     private let previewTrackID: UUID?
 
-    @AppStorage private var layoutMode: String
-    @AppStorage private var verticalAlignment: String
-    @AppStorage private var metadataPosition: String
-    @AppStorage private var isCompilation: Bool
-    @AppStorage private var trackNumberStyle: Int
-    @AppStorage private var coverScale: Double
-    @AppStorage private var discLabelPosition: String
-    @AppStorage private var fontFamily: String
-    @AppStorage private var customFontName: String
-    @AppStorage private var titleFontSize: Double
-    @AppStorage private var subtitleFontSize: Double
-    @AppStorage private var trackFontSize: Double
-    @AppStorage private var useCustomColors: Bool
-    @AppStorage private var separateDiscColors: Bool
-    @AppStorage private var bgR: Double
-    @AppStorage private var bgG: Double
-    @AppStorage private var bgB: Double
-    @AppStorage private var textR: Double
-    @AppStorage private var textG: Double
-    @AppStorage private var textB: Double
-    @AppStorage private var discTransitionDuration: Double
+    @AlbumSetting private var layoutMode: String
+    @AlbumSetting private var verticalAlignment: String
+    @AlbumSetting private var metadataPosition: String
+    @AlbumSetting private var isCompilation: Bool
+    @AlbumSetting private var trackNumberStyle: Int
+    @AlbumSetting private var coverScale: Double
+    @AlbumSetting private var discLabelPosition: String
+    @AlbumSetting private var fontFamily: String
+    @AlbumSetting private var customFontName: String
+    @AlbumSetting private var titleFontSize: Double
+    @AlbumSetting private var subtitleFontSize: Double
+    @AlbumSetting private var trackFontSize: Double
+    @AlbumSetting private var useCustomColors: Bool
+    @AlbumSetting private var separateDiscColors: Bool
+    @AlbumSetting private var bgR: Double
+    @AlbumSetting private var bgG: Double
+    @AlbumSetting private var bgB: Double
+    @AlbumSetting private var textR: Double
+    @AlbumSetting private var textG: Double
+    @AlbumSetting private var textB: Double
+    @AlbumSetting private var discTransitionDuration: Double
 
     @State private var fontPickerDelegate = FontPickerDelegate()
     @State private var isFactoryResetConfirmationPresented = false
@@ -34,33 +34,36 @@ struct LayoutSettingsForm: View {
     init(scope: AlbumPreferenceScope = .current, previewTrackID: UUID? = nil) {
         self.scope = scope
         self.previewTrackID = previewTrackID
-        _layoutMode = AppStorage(wrappedValue: "Left", scope.storageKey("layoutMode"))
-        _verticalAlignment = AppStorage(wrappedValue: "Center", scope.storageKey("verticalAlignment"))
-        _metadataPosition = AppStorage(wrappedValue: "Top", scope.storageKey("metadataPosition"))
-        _isCompilation = AppStorage(wrappedValue: false, scope.storageKey("isCompilation"))
-        _trackNumberStyle = AppStorage(wrappedValue: 0, scope.storageKey("trackNumberStyle"))
-        _coverScale = AppStorage(wrappedValue: 1.0, scope.storageKey("coverScale"))
-        _discLabelPosition = AppStorage(wrappedValue: "Right of Title", scope.storageKey("discLabelPosition"))
-        _fontFamily = AppStorage(wrappedValue: "Lexend", scope.storageKey("fontFamily"))
-        _customFontName = AppStorage(wrappedValue: "", scope.storageKey("customFontName"))
-        _titleFontSize = AppStorage(wrappedValue: 64.0, scope.storageKey("titleFontSize"))
-        _subtitleFontSize = AppStorage(wrappedValue: 20.0, scope.storageKey("subtitleFontSize"))
-        _trackFontSize = AppStorage(wrappedValue: 24.0, scope.storageKey("trackFontSize"))
-        _useCustomColors = AppStorage(wrappedValue: false, scope.storageKey("useCustomColors"))
-        _separateDiscColors = AppStorage(wrappedValue: false, scope.storageKey("separateDiscColors"))
-        _bgR = AppStorage(wrappedValue: 0.2, scope.storageKey("customBgColorR"))
-        _bgG = AppStorage(wrappedValue: 0.2, scope.storageKey("customBgColorG"))
-        _bgB = AppStorage(wrappedValue: 0.2, scope.storageKey("customBgColorB"))
-        _textR = AppStorage(wrappedValue: 1.0, scope.storageKey("customTextColorR"))
-        _textG = AppStorage(wrappedValue: 1.0, scope.storageKey("customTextColorG"))
-        _textB = AppStorage(wrappedValue: 1.0, scope.storageKey("customTextColorB"))
-        _discTransitionDuration = AppStorage(wrappedValue: 3.0, scope.storageKey("discTransitionDuration"))
+        _layoutMode = AlbumSetting(raw: \.appearance.layout, scope: scope)
+        _verticalAlignment = AlbumSetting(raw: \.appearance.verticalAlignment, scope: scope)
+        _metadataPosition = AlbumSetting(raw: \.appearance.metadataPosition, scope: scope)
+        _isCompilation = AlbumSetting(\.appearance.isCompilation, scope: scope)
+        _trackNumberStyle = AlbumSetting(raw: \.appearance.trackNumbers, scope: scope)
+        _coverScale = AlbumSetting(\.appearance.coverScale, scope: scope)
+        _discLabelPosition = AlbumSetting(raw: \.appearance.discLabelPosition, scope: scope)
+        _fontFamily = AlbumSetting(\.appearance.fontFamily, scope: scope)
+        _customFontName = AlbumSetting(\.appearance.customFontName, scope: scope)
+        _titleFontSize = AlbumSetting(\.appearance.titleFontSize, scope: scope)
+        _subtitleFontSize = AlbumSetting(\.appearance.subtitleFontSize, scope: scope)
+        _trackFontSize = AlbumSetting(\.appearance.trackFontSize, scope: scope)
+        _useCustomColors = AlbumSetting(\.appearance.useCustomColors, scope: scope)
+        _separateDiscColors = AlbumSetting(\.appearance.separateDiscColors, scope: scope)
+        _bgR = AlbumSetting(\.appearance.background.red, scope: scope)
+        _bgG = AlbumSetting(\.appearance.background.green, scope: scope)
+        _bgB = AlbumSetting(\.appearance.background.blue, scope: scope)
+        _textR = AlbumSetting(\.appearance.text.red, scope: scope)
+        _textG = AlbumSetting(\.appearance.text.green, scope: scope)
+        _textB = AlbumSetting(\.appearance.text.blue, scope: scope)
+        _discTransitionDuration = AlbumSetting(\.appearance.discTransitionDuration, scope: scope)
     }
 
     var body: some View {
         // Explicitly read observable dictionaries to ensure the form invalidates when they change
         let _ = viewModel.discBgColors
         let _ = viewModel.discTextColors
+        let layoutConfig = frameConfig
+        let overflow = scope == .current
+            ? FrameLayoutMeasurement.measure(meta: viewModel.meta, config: layoutConfig) : nil
 
         Form {
             Section {
@@ -90,7 +93,7 @@ struct LayoutSettingsForm: View {
                 }
 
                 let uniqueDiscs = scope == .current
-                    ? Array(Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })).sorted()
+                    ? viewModel.meta.discs
                     : []
                 if uniqueDiscs.count > 1 {
                     Picker("Disc Label Position:", selection: guarded($discLabelPosition)) {
@@ -140,42 +143,42 @@ struct LayoutSettingsForm: View {
 
                 VStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        NumericSlider(title: "Title Size", systemImage: "textformat.size.larger", value: guarded($titleFontSize), range: 20...120, appStorageKey: scope.storageKey("titleFontSize"), defaultValue: 64.0, viewModel: viewModel)
-                        if scope == .current && viewModel.isTitleOverflowing(titleFontSize: titleFontSize, subtitleFontSize: subtitleFontSize, trackFontSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale) {
+                        NumericSlider(title: "Title Size", systemImage: "textformat.size.larger", value: guarded($titleFontSize), range: 20...120, preferenceKey: scope.storageKey("titleFontSize"), defaultValue: AlbumPreferences.factory.appearance.titleFontSize, viewModel: viewModel)
+                        if overflow?.titleOverflow == true {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
                                 Text("Title may be truncated").font(.caption).foregroundColor(.secondary)
                                 Spacer()
                                 Button("Auto Fit") {
-                                    titleFontSize = viewModel.autoFitTitle(currentSize: titleFontSize, subtitleFontSize: subtitleFontSize, trackFontSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale)
+                                    titleFontSize = FrameLayoutMeasurement.autoFit(.title, meta: viewModel.meta, config: layoutConfig)
                                 }.font(.caption).buttonStyle(.plain).foregroundColor(.accentColor)
                             }
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        NumericSlider(title: "Artist Size", systemImage: "textformat.size", value: guarded($subtitleFontSize), range: 20...80, appStorageKey: scope.storageKey("subtitleFontSize"), defaultValue: 20.0, viewModel: viewModel)
-                        if scope == .current && viewModel.isSubtitleOverflowing(titleFontSize: titleFontSize, subtitleFontSize: subtitleFontSize, trackFontSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale) {
+                        NumericSlider(title: "Artist Size", systemImage: "textformat.size", value: guarded($subtitleFontSize), range: 20...80, preferenceKey: scope.storageKey("subtitleFontSize"), defaultValue: AlbumPreferences.factory.appearance.subtitleFontSize, viewModel: viewModel)
+                        if overflow?.subtitleOverflow == true {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
                                 Text("Artist/Date may be truncated").font(.caption).foregroundColor(.secondary)
                                 Spacer()
                                 Button("Auto Fit") {
-                                    subtitleFontSize = viewModel.autoFitSubtitle(currentSize: subtitleFontSize, titleFontSize: titleFontSize, trackFontSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale)
+                                    subtitleFontSize = FrameLayoutMeasurement.autoFit(.subtitle, meta: viewModel.meta, config: layoutConfig)
                                 }.font(.caption).buttonStyle(.plain).foregroundColor(.accentColor)
                             }
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        NumericSlider(title: "Track Size", systemImage: "textformat.size.smaller", value: guarded($trackFontSize), range: 15...60, appStorageKey: scope.storageKey("trackFontSize"), defaultValue: 24.0, viewModel: viewModel)
-                        if scope == .current && viewModel.isTrackOverflowing(titleFontSize: titleFontSize, subtitleFontSize: subtitleFontSize, trackFontSize: trackFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale) {
+                        NumericSlider(title: "Track Size", systemImage: "textformat.size.smaller", value: guarded($trackFontSize), range: 15...60, preferenceKey: scope.storageKey("trackFontSize"), defaultValue: AlbumPreferences.factory.appearance.trackFontSize, viewModel: viewModel)
+                        if overflow?.trackOverflow == true {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
                                 Text("Some tracks may be truncated").font(.caption).foregroundColor(.secondary)
                                 Spacer()
                                 Button("Auto Fit") {
-                                    trackFontSize = viewModel.autoFitTracks(currentSize: trackFontSize, titleFontSize: titleFontSize, subtitleFontSize: subtitleFontSize, fontFamily: fontFamily, layoutMode: layoutMode, trackNumberStyle: trackNumberStyle, isCompilation: isCompilation, coverScale: coverScale)
+                                    trackFontSize = FrameLayoutMeasurement.autoFit(.tracks, meta: viewModel.meta, config: layoutConfig)
                                 }.font(.caption).buttonStyle(.plain).foregroundColor(.accentColor)
                             }
                         }
@@ -190,7 +193,7 @@ struct LayoutSettingsForm: View {
                 }
                 if useCustomColors {
                     let uniqueDiscs = scope == .current
-                        ? Array(Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })).sorted()
+                        ? viewModel.meta.discs
                         : []
                     if uniqueDiscs.count > 1 && !viewModel.meta.hasChapterGrouping {
                         Toggle("Separate Colors per Disc", isOn: guarded($separateDiscColors))
@@ -241,9 +244,9 @@ struct LayoutSettingsForm: View {
                                         viewModel.chapterColorBinding(chapterID: chapter.id, anchorTrackID: trackID, text: false, requireEnabled: true).wrappedValue = scheme.background.components
                                         viewModel.chapterColorBinding(chapterID: chapter.id, anchorTrackID: trackID, text: true, requireEnabled: true).wrappedValue = scheme.text.components
                                     } else {
-                                        let discs = Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })
+                                        let discs = viewModel.meta.discs
                                         let disc = !viewModel.meta.hasChapterGrouping && separateDiscColors && discs.count > 1
-                                            ? (viewModel.previewDisc ?? viewModel.activeDisc ?? discs.sorted().first) : nil
+                                            ? (viewModel.previewDisc ?? viewModel.activeDisc ?? discs.first) : nil
                                         viewModel.applyCoverScheme(scheme, disc: disc)
                                     }
                                 } label: {
@@ -268,7 +271,7 @@ struct LayoutSettingsForm: View {
                 }
             } header: { Text("Colors").font(.headline) }
 
-            if scope == .defaults || Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 }).count > 1 {
+            if scope == .defaults || viewModel.meta.discs.count > 1 {
                 Section {
                     HStack {
                         Label("Disc Transition Duration", systemImage: "clock.arrow.circlepath")
@@ -302,9 +305,6 @@ struct LayoutSettingsForm: View {
         }
         .formStyle(.grouped)
         .background(EditingFocusBackground(finishEditing: finishTextEditing))
-        .onAppear {
-            migrateLegacySettings()
-        }
         .onDisappear {
             fontPickerDelegate.onFontSelected = nil
         }
@@ -323,11 +323,14 @@ struct LayoutSettingsForm: View {
         }
     }
 
-    private func migrateLegacySettings() {
-        if metadataPosition == "Split" {
-            verticalAlignment = "Split"
-            metadataPosition = "Top"
-        }
+    private var frameConfig: FrameViewConfig {
+        FrameViewConfig(layoutMode: layoutMode, verticalAlignment: verticalAlignment,
+            metadataPosition: metadataPosition, isCompilation: isCompilation,
+            trackNumberStyle: trackNumberStyle, coverScale: coverScale,
+            fontFamily: fontFamily, customFontName: customFontName,
+            titleFontSize: titleFontSize, subtitleFontSize: subtitleFontSize, trackFontSize: trackFontSize,
+            useCustomColors: useCustomColors, bgR: bgR, bgG: bgG, bgB: bgB,
+            textR: textR, textG: textG, textB: textB, discLabelPosition: discLabelPosition)
     }
 
     @ViewBuilder
@@ -350,7 +353,7 @@ struct LayoutSettingsForm: View {
             let text = viewModel.meta.separateChapterColors && chapter.textColor != nil ? L10n.text("chapter override") : L10n.text("album")
             return L10n.format("Preview: %@ · Background: %@ · Text: %@. Disc palettes are inactive.", chapter.title, bg, text)
         }
-        let discs = Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })
+        let discs = viewModel.meta.discs
         if separateDiscColors, discs.count > 1 {
             let disc = viewModel.previewDisc ?? viewModel.activeDisc ?? discs.min() ?? 1
             return L10n.format("Editing Disc %lld. Unset disc colors inherit the album palette.", Int64(disc))
@@ -362,7 +365,7 @@ struct LayoutSettingsForm: View {
         var background = [bgR, bgG, bgB]
         var foreground = [textR, textG, textB]
         if scope == .current {
-            let discs = Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })
+            let discs = viewModel.meta.discs
             if !viewModel.meta.hasChapterGrouping, separateDiscColors, discs.count > 1 {
                 background = ColorExtractor.RGB(inheritedAlbumColor(text: false).cgColor)?.components ?? background
                 foreground = ColorExtractor.RGB(inheritedAlbumColor(text: true).cgColor)?.components ?? foreground
@@ -403,7 +406,7 @@ struct LayoutSettingsForm: View {
 
     private func inheritedAlbumColor(text: Bool) -> NSColor {
         if useCustomColors {
-            let discs = Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })
+            let discs = viewModel.meta.discs
             if !viewModel.meta.hasChapterGrouping, separateDiscColors, discs.count > 1 {
                 let disc = viewModel.previewDisc ?? viewModel.activeDisc ?? discs.min() ?? 1
                 let colors = text ? viewModel.discTextColors : viewModel.discBgColors
@@ -458,21 +461,21 @@ struct LayoutSettingsForm: View {
 
 
     private func saveAsDefault() {
-        AlbumPreferenceStore.saveCurrentAppearanceAsGlobalDefaults()
+        viewModel.saveAppearanceAsDefault()
     }
 
     private func restoreUserDefault() {
-        AlbumPreferenceStore.resetCurrentFromGlobalDefaults()
+        viewModel.restoreDefaultSettings()
     }
 
     private func restoreFactoryDefaults() {
         if scope == .current {
-            AlbumPreferenceStore.restoreCurrentFactoryDefaults()
+            viewModel.restoreFactorySettings(scope: .current)
             viewModel.discBgColors.removeAll()
             viewModel.discTextColors.removeAll()
             viewModel.meta.separateChapterColors = false
         } else {
-            AlbumPreferenceStore.restoreGlobalFactoryDefaults()
+            viewModel.restoreFactorySettings(scope: .defaults)
         }
     }
 }

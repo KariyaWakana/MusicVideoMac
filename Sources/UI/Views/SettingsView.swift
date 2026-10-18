@@ -4,30 +4,30 @@ struct SettingsView: View {
     @Environment(AppViewModel.self) private var viewModel
 
     // Defaults copied into each newly loaded album session.
-    @AppStorage("albumDefault.videoResolution") private var videoResolution = "1080p"
-    @AppStorage("albumDefault.videoFramerate") private var videoFramerate = 30
-    @AppStorage("albumDefault.outputFormat") private var outputFormat = "mp4"
-    @AppStorage("albumDefault.audioQuality") private var audioQuality = "AAC"
+    @AlbumSetting(raw: \.export.resolution, scope: .defaults) private var videoResolution: String
+    @AlbumSetting(\.export.frameRate, scope: .defaults) private var videoFramerate: Int
+    @AlbumSetting(raw: \.export.container, scope: .defaults) private var outputFormat: String
+    @AlbumSetting(raw: \.export.audioQuality, scope: .defaults) private var audioQuality: String
 
-    @AppStorage("albumDefault.layoutMode") private var layoutMode = "Left"
-    @AppStorage("albumDefault.verticalAlignment") private var verticalAlignment = "Center"
-    @AppStorage("albumDefault.metadataPosition") private var metadataPosition = "Top"
-    @AppStorage("albumDefault.isCompilation") private var isCompilation = false
-    @AppStorage("albumDefault.trackNumberStyle") private var trackNumberStyle = 0
-    @AppStorage("albumDefault.coverScale") private var coverScale = 1.0
-    @AppStorage("albumDefault.fontFamily") private var fontFamily = "Lexend"
-    @AppStorage("albumDefault.customFontName") private var customFontName = ""
-    @AppStorage("albumDefault.titleFontSize") private var titleFontSize = 64.0
-    @AppStorage("albumDefault.subtitleFontSize") private var subtitleFontSize = 20.0
-    @AppStorage("albumDefault.trackFontSize") private var trackFontSize = 24.0
-    @AppStorage("albumDefault.useCustomColors") private var useCustomColors = false
-    @AppStorage("albumDefault.customBgColorR") private var bgR = 0.2
-    @AppStorage("albumDefault.customBgColorG") private var bgG = 0.2
-    @AppStorage("albumDefault.customBgColorB") private var bgB = 0.2
-    @AppStorage("albumDefault.customTextColorR") private var textR = 1.0
-    @AppStorage("albumDefault.customTextColorG") private var textG = 1.0
-    @AppStorage("albumDefault.customTextColorB") private var textB = 1.0
-    @AppStorage("albumDefault.discLabelPosition") private var discLabelPosition = "Right of Title"
+    @AlbumSetting(raw: \.appearance.layout, scope: .defaults) private var layoutMode: String
+    @AlbumSetting(raw: \.appearance.verticalAlignment, scope: .defaults) private var verticalAlignment: String
+    @AlbumSetting(raw: \.appearance.metadataPosition, scope: .defaults) private var metadataPosition: String
+    @AlbumSetting(\.appearance.isCompilation, scope: .defaults) private var isCompilation: Bool
+    @AlbumSetting(raw: \.appearance.trackNumbers, scope: .defaults) private var trackNumberStyle: Int
+    @AlbumSetting(\.appearance.coverScale, scope: .defaults) private var coverScale: Double
+    @AlbumSetting(\.appearance.fontFamily, scope: .defaults) private var fontFamily: String
+    @AlbumSetting(\.appearance.customFontName, scope: .defaults) private var customFontName: String
+    @AlbumSetting(\.appearance.titleFontSize, scope: .defaults) private var titleFontSize: Double
+    @AlbumSetting(\.appearance.subtitleFontSize, scope: .defaults) private var subtitleFontSize: Double
+    @AlbumSetting(\.appearance.trackFontSize, scope: .defaults) private var trackFontSize: Double
+    @AlbumSetting(\.appearance.useCustomColors, scope: .defaults) private var useCustomColors: Bool
+    @AlbumSetting(\.appearance.background.red, scope: .defaults) private var bgR: Double
+    @AlbumSetting(\.appearance.background.green, scope: .defaults) private var bgG: Double
+    @AlbumSetting(\.appearance.background.blue, scope: .defaults) private var bgB: Double
+    @AlbumSetting(\.appearance.text.red, scope: .defaults) private var textR: Double
+    @AlbumSetting(\.appearance.text.green, scope: .defaults) private var textG: Double
+    @AlbumSetting(\.appearance.text.blue, scope: .defaults) private var textB: Double
+    @AlbumSetting(raw: \.appearance.discLabelPosition, scope: .defaults) private var discLabelPosition: String
 
     // Application-wide performance and hardware settings.
     @AppStorage("hardwareAcceleration") private var hardwareAcceleration = true

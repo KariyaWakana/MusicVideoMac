@@ -97,7 +97,7 @@ class RenderQueueManager {
                         securityScopedURL: securityScopedURL)
     }
 
-    private func enqueueSnapshot(meta: AlbumMetadata, coverImage: NSImage?, configuration: RenderConfiguration, outputURL: URL,
+    func enqueueSnapshot(meta: AlbumMetadata, coverImage: NSImage?, configuration: RenderConfiguration, outputURL: URL,
                                  securityScopedURL: URL?) -> Result<RenderJob, Error> {
         guard acceptingNewJobs else {
             return .failure(NSError(domain: "RenderQueue", code: 1, userInfo: [NSLocalizedDescriptionKey: L10n.text("The app is waiting for render operations to stop before quitting. Cancel quitting to add another job.")]))

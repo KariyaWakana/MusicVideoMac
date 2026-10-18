@@ -69,18 +69,14 @@ struct RenderPreviewView: View {
     @State private var selectedPreviewTrackID: UUID?
     @FocusState private var isPreviewFocused: Bool
 
-    @AppStorage("useCustomColors") private var useCustomColors: Bool = false
-    @AppStorage("separateDiscColors") private var separateDiscColors: Bool = false
 
     var previewMeta: AlbumMetadata {
         if viewModel.meta.tracks.isEmpty { return viewModel.meta }
         let meta = viewModel.meta
 
-        let uniqueDiscs = Set(meta.tracks.map { $0.discNumber ?? 1 })
+        let uniqueDiscs = meta.discs
         let requestedDisc = viewModel.previewDisc ?? viewModel.activeDisc
         let targetDisc = requestedDisc.map { uniqueDiscs.contains($0) ? $0 : (uniqueDiscs.min() ?? 1) }
-        let _ = useCustomColors
-        let _ = separateDiscColors
         return viewModel.renderMetadata(for: targetDisc)
     }
 
@@ -175,7 +171,7 @@ struct RenderPreviewView: View {
                     .foregroundColor(.secondary)
                     .padding(.top, 10)
 
-                let uniqueDiscs = Array(Set(viewModel.meta.tracks.map { $0.discNumber ?? 1 })).sorted()
+                let uniqueDiscs = viewModel.meta.discs
                 if uniqueDiscs.count > 1 && viewModel.activeDisc == nil {
                     let currentDisc = meta.tracks.first?.discNumber ?? 1
                     let currentDiscIndex = uniqueDiscs.firstIndex(of: currentDisc) ?? 0
@@ -258,7 +254,7 @@ struct RenderPreviewView: View {
                     let scaleByHeight = availableHeight / 1080.0
                     let scale = min(scaleByWidth, scaleByHeight)
 
-                    LiveFrameView(meta: meta, coverImage: viewModel.coverImage, currentTrackIndex: trackIndex, bgColor: Color(NSColor.controlBackgroundColor), scale: scale)
+                    FrameView(meta: meta, coverImage: viewModel.coverImage, currentTrackIndex: trackIndex, bgColor: Color(NSColor.controlBackgroundColor), scale: scale, config: viewModel.frameConfig)
                         .frame(width: 1920 * scale, height: 1080 * scale)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .shadow(color: .black.opacity(0.3), radius: 15, x: 0, y: 10)

@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music Video Generator"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music Video Generator"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music Video Generator"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music Video Generator"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MusicVideo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MusicVideo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MusicVideo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MusicVideo"
+          }
+        }
+      }
+    },
     "NSDesktopFolderUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10,10 +70,10 @@
             "value" : "Save exported music videos to your Desktop."
           }
         },
-        "zh-Hans" : {
+        "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将导出的音乐视频保存到桌面。"
+            "value" : "Enregistrer les vidéos musicales exportées sur votre Bureau."
           }
         },
         "ja" : {
@@ -22,10 +82,10 @@
             "value" : "書き出したミュージックビデオをデスクトップに保存します。"
           }
         },
-        "fr" : {
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistrer les vidéos musicales exportées sur votre Bureau."
+            "value" : "将导出的音乐视频保存到桌面。"
           }
         }
       }
@@ -39,10 +99,10 @@
             "value" : "Read music from an external optical drive or removable volume you select."
           }
         },
-        "zh-Hans" : {
+        "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取你选择的外置光驱或可移动卷中的音乐。"
+            "value" : "Lire la musique depuis le lecteur optique externe ou le volume amovible que vous sélectionnez."
           }
         },
         "ja" : {
@@ -51,10 +111,10 @@
             "value" : "選択した外付け光学ドライブまたはリムーバブルボリュームから音楽を読み込みます。"
           }
         },
-        "fr" : {
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lire la musique depuis le lecteur optique externe ou le volume amovible que vous sélectionnez."
+            "value" : "读取你选择的外置光驱或可移动卷中的音乐。"
           }
         }
       }

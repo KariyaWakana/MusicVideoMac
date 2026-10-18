@@ -1,10 +1,10 @@
 import SwiftUI
 
 struct ExportSettingsForm: View {
-    @AppStorage("videoResolution") private var videoResolution: String = "1080p"
-    @AppStorage("videoFramerate") private var videoFramerate: Int = 30
-    @AppStorage("outputFormat") private var outputFormat: String = "mp4"
-    @AppStorage("audioQuality") private var audioQuality: String = "AAC"
+    @AlbumSetting(raw: \.export.resolution) private var videoResolution: String
+    @AlbumSetting(\.export.frameRate) private var videoFramerate: Int
+    @AlbumSetting(raw: \.export.container) private var outputFormat: String
+    @AlbumSetting(raw: \.export.audioQuality) private var audioQuality: String
     
     var body: some View {
         Form {

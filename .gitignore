@@ -80,3 +80,9 @@ iOSInjectionProject/
 
 # Mac OS
 .DS_Store
+
+# Local build cache and root-level rendering experiment outputs
+/.build/
+/test_*.mp4
+/test_*.mov
+/test_*.m4a

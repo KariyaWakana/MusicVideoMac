@@ -3,6 +3,49 @@ import XCTest
 @testable import Music_Video_Generator
 
 final class SettingsPersistenceTests: XCTestCase {
+    func testTypedPreferencesKeepLegacyVocabularyAndRoundTrip() throws {
+        var value = AlbumPreferences()
+        value.appearance.layout = .right
+        value.appearance.verticalAlignment = .split
+        value.appearance.trackNumbers = .roman
+        value.appearance.customFontName = "日本語 Font"
+        value.appearance.background = .init(red: 0.1, green: 0.4, blue: 0.8)
+        value.export.resolution = .ultraHD
+        value.export.frameRate = 60
+        value.export.audioQuality = .lossless
+        value.export.container = .mov
+        XCTAssertEqual(Set(value.storageValues.keys), Set(AlbumPreferences.keys))
+        XCTAssertEqual(value.storageValues["layoutMode"] as? String, "Right")
+        XCTAssertEqual(value.storageValues["trackNumberStyle"] as? Int, 3)
+        XCTAssertEqual(value.storageValues["audioQuality"] as? String, "Lossless")
+        XCTAssertEqual(AlbumPreferences(values: value.storageValues), value)
+        XCTAssertEqual(try JSONDecoder().decode(AlbumPreferences.self, from: JSONEncoder().encode(value)), value)
+    }
+
+    func testLegacyPreferenceNormalizationDoesNotRewriteSource() {
+        let name = "MVTypedPreferences-\(UUID())"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("unknown", forKey: "layoutMode")
+        defaults.set(-1, forKey: "coverScale")
+        defaults.set(Double.nan, forKey: "titleFontSize")
+        defaults.set(2, forKey: "customBgColorR")
+        defaults.set(121, forKey: "videoFramerate")
+        defaults.set(9, forKey: "trackNumberStyle")
+        let before = defaults.dictionaryRepresentation()
+        let value = AlbumPreferences(defaults: defaults)
+        XCTAssertEqual(value, .factory)
+        XCTAssertEqual(FrameViewConfig(defaults: defaults), FrameViewConfig(appearance: value.appearance))
+        XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
+    }
+
+    func testLegacySplitPreferenceHasOneDeterministicMigration() {
+        let value = AlbumPreferences(values: ["metadataPosition": "Split", "verticalAlignment": "Bottom"])
+        XCTAssertEqual(value.appearance.metadataPosition, .top)
+        XCTAssertEqual(value.appearance.verticalAlignment, .split)
+        XCTAssertEqual(AlbumPreferences(values: value.storageValues), value)
+    }
+
     func testExplicitlyClearedArtistSurvivesReloadWithoutLosingImportIdentity() throws {
         try temporaryAlbum { directory in
             let source = Track(title: "Local", artist: "Tagged artist", filePath: directory.appendingPathComponent("01.wav").path,

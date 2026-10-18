@@ -108,6 +108,7 @@ struct AlbumLoader {
         try Task.checkCancellation()
         session.statusMessage = session.settingsWarnings.isEmpty ? L10n.text("Album loaded. Local information preserved.")
             : L10n.text("Loaded album with settings warnings. Review them in Edit Album Information.")
+        session.preferences = AlbumPreferences(values: settings.values)
         return PreparedAlbum(target: target, session: session, preferences: settings, opticalSource: optical)
     }
 }

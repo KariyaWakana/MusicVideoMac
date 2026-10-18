@@ -185,9 +185,11 @@ class NativeVideoAssembler {
                 // Constant Frame Rate (CFR): use the frame rate selected by the user.
                 // Fast approach: We reuse the EXACT SAME static pixel buffer in memory.
                 // This skips all rendering/drawing CPU cost and pushes frames straight to the hardware encoder.
-                let endStaticSeconds = currentSeconds + staticDuration
-                while currentSeconds < endStaticSeconds {
-                    let pts = CMTime(seconds: currentSeconds, preferredTimescale: timeScale)
+                let staticStartFrame = item.videoStartFrame + Int64(entryFrames)
+                for frame in 0..<item.staticFrames {
+                    // Use the integer frame plan. Floating-point while bounds can
+                    // emit an extra frame just before a fractional transition.
+                    let pts = timeline.time(frame: staticStartFrame + Int64(frame))
                     let lastPts = CMTime(seconds: lastAppendedSeconds, preferredTimescale: timeScale)
 
                     if CMTimeCompare(pts, lastPts) > 0 {
@@ -196,17 +198,10 @@ class NativeVideoAssembler {
                         guard adaptor.append(staticBuffer, withPresentationTime: pts) else {
                             throw writer.error ?? AssemblerError.pixelBufferAppendFailed
                         }
-                        lastAppendedSeconds = currentSeconds
-                    }
-
-                    let nextSeconds = currentSeconds + (1.0 / fps)
-                    if nextSeconds > endStaticSeconds {
-                        // Sync up the exact time boundary for audio perfect sync
-                        currentSeconds = endStaticSeconds
-                    } else {
-                        currentSeconds = nextSeconds
+                        lastAppendedSeconds = pts.seconds
                     }
                 }
+                currentSeconds = timeline.time(frame: staticStartFrame + Int64(item.staticFrames)).seconds
             } else {
                 // Adaptive VFR with baseline FPS to trick platforms into keeping 60fps transitions
                 var remainingStatic = staticDuration
@@ -332,7 +327,8 @@ class NativeVideoAssembler {
 
             let start = CMTime(seconds: track.audioStartTime, preferredTimescale: timeScale)
             let item = timeline.items[index]
-            try compAudioTrack.insertTimeRange(CMTimeRange(start: start, duration: item.audioDuration), of: audioAssetTrack, at: item.audioStart)
+            try await AudioVideoMuxer.insertAudio(from: audioAssetTrack, sourceStart: start,
+                duration: item.audioDuration, at: item.audioStart, into: compAudioTrack)
         }
 
         // --- PHASE 3: EXPORT ---
@@ -789,7 +785,8 @@ extension NativeVideoAssembler {
             }
             let start = CMTime(seconds: track.audioStartTime, preferredTimescale: timeScale)
             if audioDuration.value > 0 {
-                try compAudioTrack.insertTimeRange(CMTimeRange(start: start, duration: audioDuration), of: audioAssetTrack, at: item.audioStart)
+                try await AudioVideoMuxer.insertAudio(from: audioAssetTrack, sourceStart: start,
+                    duration: audioDuration, at: item.audioStart, into: compAudioTrack)
             }
 
         }

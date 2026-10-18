@@ -1,5 +1,6 @@
 name: MusicVideoMacApp
 options:
+  xcodeVersion: "27.0"
   bundleIdPrefix: com.musicvideo
   developmentLanguage: en
   localizations:
@@ -7,8 +8,15 @@ options:
     - zh-Hans
     - ja
     - fr
+settings:
+  base:
+    CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: NO
 targets:
   MusicVideoMacApp:
+    productName: "Music Video Generator"
     type: application
     platform: macOS
     deploymentTarget: "14.0"
@@ -18,6 +26,8 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleName: "MusicVideo"
         CFBundleDisplayName: "Music Video Generator"
         CFBundleIconName: "MusicVideo"
@@ -37,6 +47,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: MusicVideo
         ENABLE_PREVIEWS: YES
         SWIFT_VERSION: 5.0
+        SWIFT_STRICT_CONCURRENCY: complete
         SWIFT_EMIT_LOC_STRINGS: YES
         STRING_CATALOG_GENERATE_SYMBOLS: NO
         MARKETING_VERSION: "2.0.0"
