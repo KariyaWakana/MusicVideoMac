@@ -86,3 +86,20 @@ iOSInjectionProject/
 /test_*.mp4
 /test_*.mov
 /test_*.m4a
+
+# Local configuration, signing files and distribution builds
+.env
+.env.local
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.xcarchive/
+*.xcresult/
+*.app/
+/*.dmg
+/*.pkg
+
+# Local editor and script state
+__pycache__/
+*.pyc
+/.swiftpm/xcode/xcuserdata/
