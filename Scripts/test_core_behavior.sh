@@ -6,8 +6,8 @@ mv_platform_dir="$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer"
 mv_test_dir="$(mktemp -d "${TMPDIR:-/tmp}/MusicVideoCoreTests.XXXXXX")"
 cd "$mv_repo_root"
 mv_sources=()
-while IFS= read -r mv_source; do mv_sources+=("$mv_source"); done < <(
-    rg --files Sources/Models Sources/Core Sources/ViewModels Sources/UI -g '*.swift'
+while IFS= read -r -d '' mv_source; do mv_sources+=("$mv_source"); done < <(
+    find Sources/Models Sources/Core Sources/ViewModels Sources/UI -type f -name '*.swift' -print0
 )
 xcrun swiftc -emit-library -emit-module -enable-testing -swift-version 5 \
     -module-name Music_Video_Generator "${mv_sources[@]}" \

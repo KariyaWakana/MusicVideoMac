@@ -1,0 +1,69 @@
+name: macOS checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the toolchain
+        run: |
+          xcodebuild -version
+          xcrun swift --version
+          python3 --version
+
+      # Target builds skip the desktop scheme's Launch Services registration.
+      - name: Build the app and test bundle (Debug)
+        run: |
+          xcodebuild -project MusicVideoMacApp.xcodeproj -target MusicVideoMacAppTests \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO \
+            SYMROOT="$RUNNER_TEMP/products" OBJROOT="$RUNNER_TEMP/debug" build
+
+      - name: Check translations and compiler-extracted strings
+        run: bash Scripts/test_localization.sh --stringsdata-root "$RUNNER_TEMP/debug"
+
+      - name: Check strict concurrency for macOS 14
+        run: bash Scripts/check_concurrency.sh
+
+      - name: Build the app (Release)
+        run: |
+          xcodebuild -project MusicVideoMacApp.xcodeproj -target MusicVideoMacApp \
+            -configuration Release CODE_SIGNING_ALLOWED=NO \
+            SYMROOT="$RUNNER_TEMP/products" OBJROOT="$RUNNER_TEMP/release" build
+
+      - name: Run architecture, persistence and media tests
+        run: bash Scripts/test_architecture.sh
+
+      - name: Install the variable Lexend font for typography tests
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            'https://raw.githubusercontent.com/google/fonts/e2332cf862ac3145c0ee5f24f04f4c1819b2410b/ofl/lexend/Lexend%5Bwght%5D.ttf' \
+            -o Lexend.ttf
+          echo '3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6  Lexend.ttf' | shasum -a 256 -c -
+          install -d "$HOME/Library/Fonts"
+          install -m 644 Lexend.ttf "$HOME/Library/Fonts/Lexend.ttf"
+
+      - name: Run core and off-screen rendering tests
+        run: bash Scripts/test_core_behavior.sh
+
+      - name: Render four interface layouts in four languages
+        run: bash Scripts/test_localization_ui.sh

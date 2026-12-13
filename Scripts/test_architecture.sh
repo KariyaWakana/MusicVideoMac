@@ -11,8 +11,8 @@ cd "$mv_repo_root"
 # private UserDefaults suites; there is no application host, UI launch or real scan.
 # Export integration cases synthesize audio and videos only in owned temporary folders.
 mv_sources=()
-while IFS= read -r mv_source; do mv_sources+=("$mv_source"); done < <(
-    rg --files Sources/Models Sources/Core Sources/ViewModels -g '*.swift'
+while IFS= read -r -d '' mv_source; do mv_sources+=("$mv_source"); done < <(
+    find Sources/Models Sources/Core Sources/ViewModels -type f -name '*.swift' -print0
 )
 xcrun swiftc -emit-library -emit-module -enable-testing -swift-version 5 \
     -module-name Music_Video_Generator "${mv_sources[@]}" \

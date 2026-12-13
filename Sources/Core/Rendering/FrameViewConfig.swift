@@ -20,7 +20,7 @@ struct FrameViewConfig: Equatable, Sendable {
     var textG: Double
     var textB: Double
     var discLabelPosition: String
-    
+
     init(layoutMode: String, verticalAlignment: String, metadataPosition: String, isCompilation: Bool, trackNumberStyle: Int, coverScale: Double, fontFamily: String, customFontName: String, titleFontSize: Double, subtitleFontSize: Double, trackFontSize: Double, useCustomColors: Bool, bgR: Double, bgG: Double, bgB: Double, textR: Double, textG: Double, textB: Double, discLabelPosition: String) {
         self.layoutMode = layoutMode
         self.verticalAlignment = verticalAlignment
@@ -42,7 +42,7 @@ struct FrameViewConfig: Equatable, Sendable {
         self.textB = textB
         self.discLabelPosition = discLabelPosition
     }
-    
+
     init(appearance: AlbumAppearance) {
         layoutMode = appearance.layout.rawValue
         verticalAlignment = appearance.verticalAlignment.rawValue

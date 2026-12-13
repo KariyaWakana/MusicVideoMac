@@ -42,6 +42,7 @@
 应用使用 Swift、SwiftUI 和 AVFoundation。导出时可复用静态片段，单独渲染转场。两条导出路径共用一份曲目时间轴。
 
 - [打开工程、运行测试和查找源码](Docs/DEVELOPMENT.md)
+- [查看最近的构建与测试结果](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml)
 - [了解专辑配置、音频策略与导出流程](Docs/V2_REFACTOR_GUIDE.md)
 - [查看发布验收清单](Docs/V2_REFACTOR_TODO.md) 和 [界面待办](Docs/FRONTEND_TODO.md)
 - [阅读架构约定](AGENTS.md) 和 [仓库维护规则](Docs/MAINTENANCE.md)
