@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  build-and-media:
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -52,18 +52,27 @@ jobs:
       - name: Run architecture, persistence and media tests
         run: bash Scripts/test_architecture.sh
 
-      - name: Install the variable Lexend font for typography tests
+  rendering:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the variable Lexend font for typography tests
         run: |
           cd "$RUNNER_TEMP"
           curl --fail --silent --show-error --location --retry 3 --max-time 60 \
             'https://raw.githubusercontent.com/google/fonts/e2332cf862ac3145c0ee5f24f04f4c1819b2410b/ofl/lexend/Lexend%5Bwght%5D.ttf' \
             -o Lexend.ttf
           echo '3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6  Lexend.ttf' | shasum -a 256 -c -
-          install -d "$HOME/Library/Fonts"
-          install -m 644 Lexend.ttf "$HOME/Library/Fonts/Lexend.ttf"
-
-      - name: Run core and off-screen rendering tests
-        run: bash Scripts/test_core_behavior.sh
+          echo "MV_TEST_LEXEND_PATH=$RUNNER_TEMP/Lexend.ttf" >> "$GITHUB_ENV"
 
       - name: Render four interface layouts in four languages
         run: bash Scripts/test_localization_ui.sh
+
+      - name: Run core and off-screen rendering tests
+        run: bash Scripts/test_core_behavior.sh

@@ -428,14 +428,22 @@ final class CoreBehaviorTests: XCTestCase {
         XCTAssertGreaterThan(ink[1], ink[0] * 1.10, "Real CJK emphasis must be materially heavier than the normal endpoint")
     }
 
+    // Asking NSFont for an uninstalled, downloadable face can block waiting
+    // for macOS font services on an unattended Mac. Only probe local faces.
+    private static let hasToppan = Set(CTFontManagerCopyAvailablePostScriptNames() as! [String])
+        .isSuperset(of: ["ToppanBunkyuGothicPr6N-Regular", "ToppanBunkyuGothicPr6N-DB"])
+
     func testFontProfilesUseRealWeightsForStaticAndVariableFamilies() throws {
         let regular = RenderTypography.font(family: "Helvetica", size: 28, weight: 400)
         let bold = RenderTypography.font(family: "Helvetica", size: 28, weight: 700)
         XCTAssertFalse(CTFontGetSymbolicTraits(regular).contains(.traitBold))
         XCTAssertTrue(CTFontGetSymbolicTraits(bold).contains(.traitBold))
-        for (family, expected) in [("ToppanBunkyuGothic-Regular", "ToppanBunkyuGothicPr6N-DB"), ("HiraginoSans-W3", "HiraginoSans-W7")] {
-            guard NSFont(name: expected, size: 28) != nil else { continue }
-            XCTAssertEqual(RenderTypography.font(family: family, size: 28, weight: 700).fontName, expected)
+        XCTAssertEqual(RenderTypography.font(family: "HiraginoSans-W3", size: 28, weight: 700).fontName, "HiraginoSans-W7")
+        if Self.hasToppan {
+            XCTAssertEqual(RenderTypography.font(family: "ToppanBunkyuGothic-Regular", size: 28, weight: 700).fontName,
+                           "ToppanBunkyuGothicPr6N-DB")
+        } else {
+            print("Optional Toppan Bunkyu Gothic faces unavailable. Omitting their weight and snapshot checks.")
         }
         for family in ["Lexend", "PingFang SC"] {
             guard NSFont(name: family, size: 28) != nil else { continue }
@@ -548,7 +556,9 @@ final class CoreBehaviorTests: XCTestCase {
         config.trackFontSize = 28; config.titleFontSize = 48; config.subtitleFontSize = 20
         config.bgR = 61.0/255; config.bgG = 59.0/255; config.bgB = 143.0/255
         config.textR = 243.0/255; config.textG = 59.0/255; config.textB = 23.0/255
-        for (family, language, label) in [("Lexend", "SC", "lexend-sc"), ("Lexend", "JP", "lexend-jp"), ("Helvetica", "JP", "helvetica"), ("ToppanBunkyuGothic-Regular", "JP", "toppan")] {
+        var examples = [("Lexend", "SC", "lexend-sc"), ("Lexend", "JP", "lexend-jp"), ("Helvetica", "JP", "helvetica")]
+        if Self.hasToppan { examples.append(("ToppanBunkyuGothic-Regular", "JP", "toppan")) }
+        for (family, language, label) in examples {
             config.fontFamily = family; meta.cjkVariant = language
             let plan = FrameTextLayout(meta: meta, config: config)
             XCTAssertFalse(plan.trackOverflow)

@@ -43,6 +43,6 @@ Both shared schemes run a [helper](../Scripts/reconcile_app_registration.swift) 
 
 The app uses Swift, SwiftUI and AVFoundation. Both export paths share a track timeline. The segmented path reuses static video clips and renders transitions separately.
 
-[macOS checks](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml) builds the app and runs tests for media export, editing, typography, concurrency and localization. Local typography tests require the [Lexend variable font](https://github.com/google/fonts/tree/main/ofl/lexend).
+[macOS checks](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml) builds the app and runs tests for media export, editing, typography, concurrency and localization. Local typography tests require the [Lexend variable font](https://github.com/google/fonts/tree/main/ofl/lexend). Install it in Font Book or set `MV_TEST_LEXEND_PATH` to the local TTF file for the test process.
 
 Further documentation is available in Chinese, including the [development guide](DEVELOPMENT.md), [chapter guide](CHAPTERS_GUIDE.md), [typography notes](TYPOGRAPHY_GUIDE.md) and [architecture guidelines](../AGENTS.md).

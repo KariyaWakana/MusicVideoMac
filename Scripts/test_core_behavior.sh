@@ -20,6 +20,6 @@ xcrun swiftc -emit-executable -parse-as-library -swift-version 5 \
     -Xlinker -rpath -Xlinker "$mv_test_dir" \
     -Xlinker -rpath -Xlinker "$mv_platform_dir/Library/Frameworks" \
     -Xlinker -rpath -Xlinker "$mv_platform_dir/usr/lib" \
-    Tests/TestMedia.swift Tests/CoreBehaviorTests.swift Scripts/CoreBehaviorTestRunner.swift -o "$mv_test_dir/tests"
+    Tests/TestMedia.swift Tests/CoreBehaviorTests.swift Scripts/TestFont.swift Scripts/CoreBehaviorTestRunner.swift -o "$mv_test_dir/tests"
 printf 'Temporary core test artifacts: %s\n' "$mv_test_dir"
 "$mv_test_dir/tests"

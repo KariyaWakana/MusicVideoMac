@@ -37,7 +37,7 @@ xcodebuild -scheme MusicVideoMacApp-Fast -configuration Release -destination 'pl
 
 共享方案会执行上述登记动作。只检查编译且希望跳过方案动作时，可分别使用 `xcodebuild -target MusicVideoMacAppTests -configuration Debug build` 和 `xcodebuild -target MusicVideoMacApp -configuration Release build`。
 
-本地化检查需要 Python 3。核心排版测试会检查 [Lexend 可变字体](https://github.com/google/fonts/tree/main/ofl/lexend) 的实际字重与中日文字形回退，请先用「字体册」安装该字体。架构测试可选用 FFmpeg 做独立解码比对。日常测试读取仓库内的素材，无需提前生成音频或挂载磁盘映像。
+本地化检查需要 Python 3。核心排版测试会检查 [Lexend 可变字体](https://github.com/google/fonts/tree/main/ofl/lexend) 的实际字重与中日文字形回退，可用「字体册」安装该字体，也可以把环境变量 `MV_TEST_LEXEND_PATH` 指向可变字体的本地 TTF 文件，仅供测试进程使用。架构测试可选用 FFmpeg 做独立解码比对。日常测试读取仓库内的素材，无需提前生成音频或挂载磁盘映像。
 
 ```sh
 bash Scripts/test_architecture.sh
@@ -54,9 +54,12 @@ bash Scripts/check_concurrency.sh
 
 ## GitHub 自动检查
 
-推送分支或更新拉取请求时，[macOS checks](../.github/workflows/macos.yml) 会在独立的 Mac 上运行。打开 [Actions 记录](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml)，按分支和提交选择对应的运行记录。遇到失败时，展开第一个标红的步骤，查看报错和测试名称。
+推送分支或更新拉取请求时，[macOS checks](../.github/workflows/macos.yml) 会在独立的 Mac 上并行运行两组检查。打开 [Actions 记录](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml)，按分支和提交选择对应的运行记录。遇到失败时，展开第一个标红的步骤，查看报错和测试名称。
 
-工作流在 [GitHub 的 Xcode 27 环境](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) 中指定 Xcode 27.2。它直接构建 Debug 应用与测试包、Release 应用，跳过本机搜索入口登记和签名。随后由独立脚本执行测试，Lexend 仅下载到临时运行机，安装前校验 SHA-256。工作流不发布安装包，不上传测试截图，也不启用 Bandcamp 联网测试。
+工作流在 [GitHub 的 Xcode 27 环境](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) 中指定 Xcode 27.2。工作流不发布安装包，不上传测试截图，也不启用 Bandcamp 联网测试。
+
+- `build-and-media` 编译 Debug 应用与测试包、Release 应用，跳过本机搜索入口登记和签名，并检查翻译、并发和媒体行为。
+- `rendering` 检查四语言界面及核心渲染。运行机下载 Lexend 并校验 SHA-256，每个测试进程用 Core Text 单独注册。仅在本机已有凸版文久 Gothic 的两个字重时才检查其字形和截图，避免触发系统按需下载。Lexend、苹方与 Hiragino 的混排断言保持启用。
 
 本地排查翻译缺失时，用全新的构建目录检查编译器实际提取的字符串。
 

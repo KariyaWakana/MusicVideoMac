@@ -6,6 +6,7 @@ import SwiftUI
 struct LocalizationUISmoke {
     @MainActor
     static func main() async throws {
+        try registerTestFontIfProvided()
         _ = NSApplication.shared
         let language = CommandLine.arguments[2]
         let directory = URL(fileURLWithPath: CommandLine.arguments[1])

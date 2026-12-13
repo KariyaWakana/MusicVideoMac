@@ -9,7 +9,7 @@ mv_sources=()
 while IFS= read -r -d '' mv_source; do mv_sources+=("$mv_source"); done < <(
     find Sources/Models Sources/Core Sources/ViewModels Sources/UI -type f -name '*.swift' -print0
 )
-xcrun swiftc -parse-as-library -swift-version 5 "${mv_sources[@]}" Scripts/LocalizationUISmoke.swift -o "$mv_test_dir/ui-tests"
+xcrun swiftc -parse-as-library -swift-version 5 "${mv_sources[@]}" Scripts/TestFont.swift Scripts/LocalizationUISmoke.swift -o "$mv_test_dir/ui-tests"
 for mv_language in en zh-Hans ja fr; do
     "$mv_test_dir/ui-tests" "$mv_test_dir" "$mv_language" -AppleLanguages "($mv_language)" -AppleLocale "$mv_language"
 done
