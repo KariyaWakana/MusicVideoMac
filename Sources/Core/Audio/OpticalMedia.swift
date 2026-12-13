@@ -169,11 +169,12 @@ final class CDRipManager {
                 completion(CDRipReport(status: .cancelled, requestedCount: audio.count)); return
             }
             let destinationAccess = AlbumResourceAccess(url: destination)
-            operation.task = Task.detached(priority: .userInitiated) {
-                // Hold both grants until all copy/verification and report writes finish.
+            operation.task = Task(priority: .userInitiated) { @MainActor in
+                // Keep the leases on the UI actor. The nonisolated async copy
+                // service performs I/O off that actor and inherits cancellation.
                 defer { withExtendedLifetime(sourceAccess) {}; withExtendedLifetime(destinationAccess) {} }
                 let report = await CDRipService.copy(files: audio, to: destination, progress: progress)
-                await completion(report)
+                completion(report)
             }
         }
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: handler) }

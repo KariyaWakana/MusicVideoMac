@@ -149,8 +149,8 @@ enum BandcampMetadata {
 }
 
 enum MetadataFetcher {
-    static let userAgent = "MusicVideoMacApp/1.0 (https://github.com/cgga)"
-    typealias Loader = (URLRequest) async throws -> (Data, URLResponse)
+    static let userAgent = "MusicVideoMacApp/2.0 (https://github.com/KariyaWakana/MusicVideoMac)"
+    typealias Loader = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private static let musicBrainzGate = MusicBrainzRequestGate()
 
     static func isMissing(_ value: String) -> Bool {

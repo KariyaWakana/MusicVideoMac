@@ -26,7 +26,7 @@ xcrun swiftc -emit-executable -parse-as-library -swift-version 5 \
     -Xlinker -rpath -Xlinker "$mv_test_dir" \
     -Xlinker -rpath -Xlinker "$mv_platform_dir/Library/Frameworks" \
     -Xlinker -rpath -Xlinker "$mv_platform_dir/usr/lib" \
-    Tests/SettingsPersistenceTests.swift Tests/AlbumSessionTests.swift Tests/AlbumTransitionTests.swift Tests/VideoExportTests.swift Tests/AudioImportTests.swift Tests/RenderConfigurationTests.swift Tests/EditingBehaviorTests.swift Scripts/ArchitectureTestRunner.swift \
+    Tests/TestMedia.swift Tests/SettingsPersistenceTests.swift Tests/AlbumSessionTests.swift Tests/AlbumTransitionTests.swift Tests/VideoExportTests.swift Tests/AudioImportTests.swift Tests/RenderConfigurationTests.swift Tests/EditingBehaviorTests.swift Scripts/ArchitectureTestRunner.swift \
     -o "$mv_test_dir/tests"
 
 printf 'Temporary test artifacts: %s\n' "$mv_test_dir"

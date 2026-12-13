@@ -42,7 +42,11 @@ struct RenderConfiguration: Equatable, Sendable {
         segmented = flag("useSegmentAssembly", fallback: false) && constantFrameRate
         hardwareAcceleration = flag("hardwareAcceleration", fallback: true)
         vfrBaselineFPS = min(frameRate, number("vfrBaselineFPS", fallback: 15, range: 1...120))
-        ditherIntensity = number("videoDitherIntensity", fallback: 0.05, range: 0...1)
+        // A disabled dither is represented as zero intensity, so the renderer
+        // needs no separate branch and queued jobs keep their frozen value.
+        ditherIntensity = flag("useVideoDither", fallback: true)
+            ? number("videoDitherIntensity", fallback: 0.05, range: 0...1)
+            : 0
         discTransitionDuration = album.appearance.discTransitionDuration
         audioQuality = album.export.audioQuality
     }

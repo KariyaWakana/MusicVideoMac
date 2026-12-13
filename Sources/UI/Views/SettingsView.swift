@@ -35,6 +35,7 @@ struct SettingsView: View {
     @AppStorage("useConstantFrameRate") private var useConstantFrameRate = true
     @AppStorage("vfrBaselineFPS") private var vfrBaselineFPS = 15.0
     @AppStorage("useSegmentAssembly") private var useSegmentAssembly = false
+    @AppStorage("useVideoDither") private var useVideoDither = true
 
     private var previewMeta: AlbumMetadata {
         var metadata = AlbumMetadata()
@@ -100,7 +101,7 @@ struct SettingsView: View {
                         }
                         Picker("Audio Quality:", selection: $audioQuality) {
                             Text("Standard (AAC)").tag("AAC")
-                            Text("Original Audio (Passthrough)").tag("Lossless")
+                            Text("Preserve Audio Quality (Automatic)").tag("Lossless")
                         }
                         .onChange(of: audioQuality) { _, newQuality in
                             if newQuality == "Lossless" {
@@ -111,6 +112,11 @@ struct SettingsView: View {
 
                     Section("Performance") {
                         Toggle("Hardware Acceleration (VideoToolbox)", isOn: $hardwareAcceleration)
+                        Toggle("Video Dither", isOn: $useVideoDither)
+                        Text("Adds fine noise before encoding to reduce color banding in gradients. Disable to save bitrate; banding may appear after platform recompression.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Toggle("Constant Frame Rate (CFR)", isOn: $useConstantFrameRate)
                         if !useConstantFrameRate {
                             HStack {

@@ -29,6 +29,19 @@ final class CoreBehaviorTests: XCTestCase {
         window.close()
     }
 
+    private static let snapshots = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MusicVideoSnapshots-\(UUID())", isDirectory: true)
+
+    override class func setUp() {
+        super.setUp()
+        do {
+            try FileManager.default.createDirectory(at: snapshots, withIntermediateDirectories: false)
+            print("Core snapshots: \(snapshots.path)")
+        } catch {
+            XCTFail("Cannot create snapshot directory: \(error)")
+        }
+    }
+
     private let preferenceSuite = "CoreBehaviorTests-\(UUID())"
     private lazy var testDefaults = UserDefaults(suiteName: preferenceSuite)!
     override func tearDown() {
@@ -121,7 +134,7 @@ final class CoreBehaviorTests: XCTestCase {
             let renderer = ImageRenderer(content: view.frame(width: 1920, height: 1080)); renderer.scale = 1
             let image = try XCTUnwrap(renderer.cgImage)
             try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "/tmp/mv-named-disc-\(index / 3 + 1).png"))
+                .write(to: Self.snapshots.appendingPathComponent("mv-named-disc-\(index / 3 + 1).png"))
         }
     }
 
@@ -149,16 +162,25 @@ final class CoreBehaviorTests: XCTestCase {
         XCTAssertEqual(merged.chapters, current.chapters)
     }
 
+    private actor RequestLog {
+        private(set) var hosts: [String] = []
+
+        func record(_ request: URLRequest) {
+            hosts.append(request.url?.host ?? "")
+        }
+    }
+
     func testMusicBrainzOnlyAndNoFallbackOnNoMatchOrFailure() async throws {
         var base = AlbumMetadata(); base.title = "Album"; base.artist = "Artist"
         for status in [200, 503] {
-            var hosts: [String] = []
+            let requests = RequestLog()
             let result = await MetadataFetcher.fetchOnlineMetadata(baseMeta: base, searchTerm: "") { request in
-                hosts.append(request.url!.host!)
+                await requests.record(request)
                 XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), MetadataFetcher.userAgent)
                 return try self.metadataResponse(request, json: ["releases": []], status: status)
             }
             XCTAssertNil(result)
+            let hosts = await requests.hosts
             XCTAssertEqual(hosts, ["musicbrainz.org"])
         }
     }
@@ -166,15 +188,16 @@ final class CoreBehaviorTests: XCTestCase {
     func testMusicBrainzSkipsWrongResultAndKeepsLocalValuesAndArtwork() async throws {
         var base = AlbumMetadata(); base.title = "Album"; base.artist = "Artist"; base.year = "1996"; base.genre = "Local"
         base.coverURL = URL(fileURLWithPath: "/local/cover.jpg")
-        var calls = 0
+        let requests = RequestLog()
         let result = await MetadataFetcher.fetchOnlineMetadata(baseMeta: base, searchTerm: "Album") { request in
-            calls += 1
+            await requests.record(request)
             return try self.metadataResponse(request, json: ["releases": [
                 ["id": UUID().uuidString, "title": "Wrong", "date": "2020", "artist-credit": [["name": "Artist"]]],
                 ["id": UUID().uuidString, "title": "Album", "date": "2024", "artist-credit": [["name": "Artist"]]]
             ]])
         }
-        XCTAssertEqual(calls, 1)
+        let hosts = await requests.hosts
+        XCTAssertEqual(hosts.count, 1)
         XCTAssertEqual(result?.year, "1996")
         XCTAssertEqual(result?.genre, "Local")
         XCTAssertEqual(result?.coverURL, base.coverURL)
@@ -191,12 +214,13 @@ final class CoreBehaviorTests: XCTestCase {
         var base = AlbumMetadata(); base.title = "Album"; base.artist = "Artist"
         base.coverURL = URL(fileURLWithPath: "/local/cover.jpg")
         base.tracks = [Track(title: "1", filePath: "/1", duration: 1, bandcampURL: URL(string: "https://artist.bandcamp.com"))]
-        var hosts: [String] = []
+        let requests = RequestLog()
         let result = await MetadataFetcher.fetchOnlineMetadata(baseMeta: base, searchTerm: "") { request in
-            hosts.append(request.url!.host!)
+            await requests.record(request)
             return try self.metadataResponse(request, json: ["releases": [["id": UUID().uuidString, "title": "Album", "date": "2007-01-15", "artist-credit": [["name": "Artist"]]]]])
         }
         XCTAssertEqual(result?.year, "2007")
+        let hosts = await requests.hosts
         XCTAssertEqual(hosts, ["musicbrainz.org"])
     }
 
@@ -230,9 +254,9 @@ final class CoreBehaviorTests: XCTestCase {
         model.meta.title = "Album"; model.meta.artist = "Artist"
         model.meta.tracks = [Track(title: "Track", filePath: "/test", duration: 1)]
         let chosenImage = NSImage(size: NSSize(width: 2, height: 2))
-        var hosts: [String] = []
+        let requests = RequestLog()
         await model.searchOnline(query: "Album") { request in
-            hosts.append(request.url!.host!)
+            await requests.record(request)
             if request.url!.host == "musicbrainz.org" {
                 return try self.metadataResponse(request, json: ["releases": [["id": UUID().uuidString, "title": "Album", "artist-credit": [["name": "Artist"]]]]])
             }
@@ -240,6 +264,7 @@ final class CoreBehaviorTests: XCTestCase {
             return try self.metadataResponse(request, json: ["images": [["front": true, "image": "https://images.example/cover.jpg"]]])
         }
         XCTAssertTrue(model.coverImage === chosenImage)
+        let hosts = await requests.hosts
         XCTAssertEqual(hosts, ["musicbrainz.org", "coverartarchive.org"])
         XCTAssertNil(model.meta.coverURL)
     }
@@ -299,9 +324,10 @@ final class CoreBehaviorTests: XCTestCase {
     func testDeadBandcampLinkFindsVerifiedAlbumAtNewHost() async throws {
         var base = AlbumMetadata(); base.title = "Album"; base.artist = "Artist"
         base.tracks = [Track(title: "1", filePath: "/1", duration: 1, bandcampURL: URL(string: "https://old.bandcamp.com"))]
-        var hosts: [String] = []
+        let requests = RequestLog()
         let result = await MetadataFetcher.fetchOnlineMetadata(baseMeta: base, searchTerm: "") { request in
-            let url = request.url!; hosts.append(url.host!)
+            let url = request.url!
+            await requests.record(request)
             if url.host == "musicbrainz.org" { return try self.metadataResponse(request, json: ["releases": []]) }
             let body: String
             let status: Int
@@ -310,6 +336,7 @@ final class CoreBehaviorTests: XCTestCase {
             else { body = self.bandcampFixture; status = 200 }
             return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
         }
+        let hosts = await requests.hosts
         XCTAssertEqual(hosts, ["musicbrainz.org", "old.bandcamp.com", "bandcamp.com", "new.bandcamp.com"])
         XCTAssertEqual(result?.year, "2025")
         XCTAssertEqual(result?.tracks, base.tracks)
@@ -532,7 +559,7 @@ final class CoreBehaviorTests: XCTestCase {
                 renderer.scale = 1
                 let image = try XCTUnwrap(renderer.cgImage)
                 try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-                    .write(to: URL(fileURLWithPath: "/tmp/mv-typography-\(label)-\(progress).png"))
+                    .write(to: Self.snapshots.appendingPathComponent("mv-typography-\(label)-\(progress).png"))
             }
         }
     }
@@ -639,7 +666,7 @@ final class CoreBehaviorTests: XCTestCase {
         host.displayIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("mv-reveal-editor.png")
+        let output = Self.snapshots.appendingPathComponent("mv-reveal-editor.png")
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: output)
         print("Reveal editor screenshot: \(output.path)")
     }
@@ -670,7 +697,7 @@ final class CoreBehaviorTests: XCTestCase {
         host.displayIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("mv-reveal-blank-controls.png")
+        let output = Self.snapshots.appendingPathComponent("mv-reveal-blank-controls.png")
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: output)
         print("Blank interval controls screenshot: \(output.path)")
     }
@@ -1078,7 +1105,7 @@ final class CoreBehaviorTests: XCTestCase {
                 }
                 if scale == 2 {
                     try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                        .write(to: URL(fileURLWithPath: "/tmp/mv-chapter-credit-\(heading.inline ? "inline" : "wrapped").png"))
+                        .write(to: Self.snapshots.appendingPathComponent("mv-chapter-credit-\(heading.inline ? "inline" : "wrapped").png"))
                 }
             }
         }
@@ -1116,7 +1143,7 @@ final class CoreBehaviorTests: XCTestCase {
                 renderer.scale = 1
                 let image = try XCTUnwrap(renderer.cgImage)
                 try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-                    .write(to: URL(fileURLWithPath: "/tmp/mv-chapter-\(mode)-\(index).png"))
+                    .write(to: Self.snapshots.appendingPathComponent("mv-chapter-\(mode)-\(index).png"))
             }
         }
         let editor = ChapterSettingsEditor(chapter: first, coverImage: nil, inheritedBackground: .black,
@@ -1130,7 +1157,7 @@ final class CoreBehaviorTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-chapter-editor.png"))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-chapter-editor.png"))
     }
 
     private func paletteImage(width: Int = 128, height: Int = 128, pixel: (Int, Int) -> (UInt8, UInt8, UInt8, UInt8)) -> NSImage {
@@ -1265,7 +1292,7 @@ final class CoreBehaviorTests: XCTestCase {
             let frame = FrameView(meta: meta, coverImage: cover, currentTrackIndex: 0, bgColor: .red, scale: 0.5, config: config).frame(width: 960, height: 540)
             let image = try XCTUnwrap(ImageRenderer(content: frame).nsImage)
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
-            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-palette-\(scheme.id).png"))
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-palette-\(scheme.id).png"))
         }
     }
 
@@ -1405,7 +1432,7 @@ final class CoreBehaviorTests: XCTestCase {
         editor.layoutSubtreeIfNeeded()
         let snapshot = try XCTUnwrap(editor.bitmapImageRepForCachingDisplay(in: editor.bounds))
         editor.cacheDisplay(in: editor.bounds, to: snapshot)
-        try XCTUnwrap(snapshot.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-hidden-editor.png"))
+        try XCTUnwrap(snapshot.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-hidden-editor.png"))
         window.contentView = nil
 
         // Render all layouts and phases, including a real blank frame, for visual review.
@@ -1419,7 +1446,7 @@ final class CoreBehaviorTests: XCTestCase {
                     .frame(width: 960, height: 540)
                 let image = try XCTUnwrap(ImageRenderer(content: view).nsImage)
                 let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
-                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-hidden-\(layout)-\(index).png"))
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-hidden-\(layout)-\(index).png"))
             }
         }
     }
@@ -1499,7 +1526,7 @@ final class CoreBehaviorTests: XCTestCase {
             for seconds in sampleTimes {
                 let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
                 let snapshot = NSBitmapImageRep(cgImage: image)
-                try snapshot.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("mv-reveal-\(variant)-\(segmented)-\(seconds).png"))
+                try snapshot.representation(using: .png, properties: [:])?.write(to: Self.snapshots.appendingPathComponent("mv-reveal-\(variant)-\(segmented)-\(seconds).png"))
                 let width = image.width, height = image.height
                 var bytes = [UInt8](repeating: 0, count: width * height * 4)
                 let count = bytes.withUnsafeMutableBytes { storage -> Int in
@@ -1799,11 +1826,7 @@ final class CoreBehaviorTests: XCTestCase {
     }
 
     func testSegmentRendererHonorsSelectedFrameRate() async throws {
-        let repositoryRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let audioURL = repositoryRoot
-            .appendingPathComponent("TestMedia/Standard_MP3_Album/01_Neon_Pulse.mp3")
+        let audioURL = TestMedia.neonPulse
         XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL.path))
 
         let outputURL = FileManager.default.temporaryDirectory
@@ -1879,11 +1902,7 @@ final class CoreBehaviorTests: XCTestCase {
     }
 
     func testLosslessSegmentAssemblyHasAlignedDurationsAndNoDisplayOnlyPreroll() async throws {
-        let repositoryRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let audioURL = repositoryRoot
-            .appendingPathComponent("TestMedia/Standard_MP3_Album/01_Neon_Pulse.mp3")
+        let audioURL = TestMedia.neonPulse
         XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL.path))
 
         let outputURL = FileManager.default.temporaryDirectory
@@ -2070,7 +2089,7 @@ extension CoreBehaviorTests {
                 let renderer = ImageRenderer(content: frame.frame(width: 1920 * scale, height: 1080 * scale))
                 let image = try XCTUnwrap(renderer.nsImage)
                 let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
-                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-credits-\(mode)-\(label).png"))
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-credits-\(mode)-\(label).png"))
             }
         }
     }
@@ -2170,7 +2189,7 @@ extension CoreBehaviorTests {
                 }
                 if mode == "Right" && index == firstDiscCount - 1 {
                     try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                        .write(to: URL(fileURLWithPath: "/tmp/mv-disc-heading-short-page.png"))
+                        .write(to: Self.snapshots.appendingPathComponent("mv-disc-heading-short-page.png"))
                 }
             }
             config.discLabelPosition = "Hidden"
@@ -2248,7 +2267,7 @@ extension CoreBehaviorTests {
             renderer.scale = 1
             let image = try XCTUnwrap(renderer.nsImage)
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
-            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-compilation-\(label).png"))
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-compilation-\(label).png"))
         }
     }
 }
@@ -2305,7 +2324,7 @@ extension CoreBehaviorTests {
             for seconds in [0.8, 6.8] {
                 let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
                 let bitmap = NSBitmapImageRep(cgImage: image)
-                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "/tmp/mv-credit-export-\(segmented)-\(seconds).png"))
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-credit-export-\(segmented)-\(seconds).png"))
             }
         }
     }
@@ -2539,7 +2558,7 @@ extension CoreBehaviorTests {
                 bgColor: .black, scale: 0.5, config: config).frame(width: 960, height: 540)
             let image = try XCTUnwrap(ImageRenderer(content: frame).cgImage)
             let bitmap = NSBitmapImageRep(cgImage: image)
-            let output = FileManager.default.temporaryDirectory.appendingPathComponent("brs-preview-\(label).png")
+            let output = Self.snapshots.appendingPathComponent("brs-preview-\(label).png")
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: output)
             print("BRS preview: \(output.path)")
         }
@@ -2615,7 +2634,7 @@ extension CoreBehaviorTests {
         await Task.yield()
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: FileManager.default.temporaryDirectory.appendingPathComponent("mv-render-chapter-colors.png"))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: Self.snapshots.appendingPathComponent("mv-render-chapter-colors.png"))
         model.previewDisc = 2
         host.rootView = LayoutSettingsForm(previewTrackID: model.meta.tracks[1].id)
             .environment(model).defaultAppStorage(testDefaults).environment(\.locale, Locale(identifier: "zh-Hans"))

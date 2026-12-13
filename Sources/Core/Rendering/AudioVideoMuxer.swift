@@ -21,14 +21,13 @@ enum AudioMuxError: LocalizedError {
 /// silently falls back to AAC. AAC packet trimming is checked against the plan
 /// after export; a sub-frame duration tolerance does not replace listening tests.
 enum AudioVideoMuxer {
-    /// Keep PCM/ALAC source cuts on their sample grid. General timeline ticks cannot
+    /// Keep audio source cuts on their sample grid. General timeline ticks cannot
     /// exactly represent every 44.1/48 kHz sample and may add/drop a boundary sample.
     static func insertAudio(from source: AVAssetTrack, sourceStart: CMTime, duration: CMTime,
                             at position: CMTime, into audio: AVMutableCompositionTrack) async throws {
         let descriptions = try await source.load(.formatDescriptions)
         if let description = descriptions.first,
            let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
-           [kAudioFormatLinearPCM, kAudioFormatAppleLossless].contains(format.mFormatID),
            format.mSampleRate >= 1, format.mSampleRate <= Double(Int32.max),
            format.mSampleRate.rounded() == format.mSampleRate {
             let rate = CMTimeScale(format.mSampleRate)
@@ -37,9 +36,19 @@ enum AudioVideoMuxer {
             }
             // Use the established destination clock for placement, rather than
             // changing its grid when a later source has a different sample rate.
-            let placementScale = audio.segments.contains { !$0.isEmpty } ? audio.naturalTimeScale : rate
+            let hasAudio = audio.segments.contains { !$0.isEmpty }
+            let placementScale = hasAudio ? audio.naturalTimeScale : rate
+            let requestedPosition = onSample(position, scale: placementScale)
+            // Album clips are sequential. Independently rounding their lengths
+            // and cumulative positions can put the next clip inside the previous
+            // clip by a sample. insertTimeRange would split that source and move
+            // its suffix to the end of the album. Keep every source sample in
+            // order instead; positive, explicitly requested gaps are preserved.
+            let placement = hasAudio
+                ? CMTimeMaximum(requestedPosition, CMTimeRangeGetEnd(audio.timeRange))
+                : requestedPosition
             try audio.insertTimeRange(CMTimeRange(start: onSample(sourceStart, scale: rate), duration: onSample(duration, scale: rate)),
-                of: source, at: onSample(position, scale: placementScale))
+                of: source, at: placement)
         } else {
             try audio.insertTimeRange(CMTimeRange(start: sourceStart, duration: duration), of: source, at: position)
         }
@@ -47,16 +56,18 @@ enum AudioVideoMuxer {
 
     static func export(composition: AVMutableComposition, video: AVMutableCompositionTrack, audio: AVMutableCompositionTrack,
                        videoDuration: CMTime, audioDuration: CMTime, destinationURL: URL,
-                       quality: RenderConfiguration.AudioQuality, temporaryDirectory: URL,
+                       plan: AudioAssemblyPlan, temporaryDirectory: URL,
                        progress: @escaping @MainActor @Sendable (String, Double?) -> Void) async throws {
         let compVideoTrack = video
         let compAudioTrack = audio
         let desiredFileType = destinationURL.pathExtension.lowercased() == "mov" ? AVFileType.mov : AVFileType.mp4
 
         var exportAsset: AVAsset = composition
-        let convertedAudioToAAC = quality == .aac
+        let convertedAudioToAAC = plan.method == .aac
 
-        if quality == .lossless {
+        if !convertedAudioToAAC {
+            await MainActor.run { progress(plan.description, 0.75) }
+            try await AudioTimelineNormalizer.normalize(in: compAudioTrack, plan: plan, temporaryDirectory: temporaryDirectory)
             try await OriginalAudioGapMaterializer.fillGaps(in: compAudioTrack, temporaryDirectory: temporaryDirectory)
             guard let probe = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
                   probe.supportedFileTypes.contains(desiredFileType) else {
@@ -138,13 +149,8 @@ enum AudioVideoMuxer {
             ) else {
                 throw AssemblerError.audioInputFailed
             }
-            audioExport.outputURL = aacURL
-            audioExport.outputFileType = .m4a
             audioExport.shouldOptimizeForNetworkUse = true
-            try await exportCancellably(audioExport)
-            guard audioExport.status == .completed else {
-                throw audioExport.error ?? AssemblerError.audioInputFailed
-            }
+            try await exportCancellably(audioExport, to: aacURL, as: .m4a)
 
             let aacAsset = AVURLAsset(url: aacURL)
             guard let aacTrack = try await aacAsset.loadTracks(withMediaType: .audio).first else {
@@ -206,31 +212,29 @@ enum AudioVideoMuxer {
             throw AudioMuxError.originalAudioNotSupported
         }
 
-        exportSession.outputURL = destinationURL
-        exportSession.outputFileType = desiredFileType
         exportSession.shouldOptimizeForNetworkUse = false
 
-        try await exportCancellably(exportSession)
-
-        if exportSession.status != .completed {
-            throw exportSession.error ?? AssemblerError.writerInitializationFailed
-        }
+        try await exportCancellably(exportSession, to: destinationURL, as: desiredFileType)
 
         await MainActor.run { progress(L10n.text("Done!"), 0.98) }
     }
 
-    private static func exportCancellably(_ session: AVAssetExportSession) async throws {
+    private static func exportCancellably(_ session: AVAssetExportSession, to url: URL, as fileType: AVFileType) async throws {
         try Task.checkCancellation()
-        await withTaskCancellationHandler {
-            await session.export()
-        } onCancel: {
-            session.cancelExport()
+        do {
+            // The SDK's actor-aware async API handles cancellation, including
+            // its back-deployed implementation on macOS 14.
+            try await session.export(to: url, as: fileType)
+        } catch {
+            try Task.checkCancellation()
+            throw error
         }
         try Task.checkCancellation()
     }
 
 
 }
+
 
 /// A MOV empty edit is not a portable substitute for silent audio samples.
 /// Replace only empty audio segments; the original music and encoded video stay

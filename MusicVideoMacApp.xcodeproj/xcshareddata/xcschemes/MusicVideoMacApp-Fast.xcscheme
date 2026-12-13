@@ -6,6 +6,24 @@
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
       runPostActionsOnFailure = "NO">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Keep one MusicVideo search entry"
+               scriptText = "/usr/bin/env -u SDKROOT -u SWIFT_DEBUG_INFORMATION_FORMAT -u SWIFT_DEBUG_INFORMATION_VERSION &quot;$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift&quot; -sdk &quot;$SDK_DIR&quot; &quot;$PROJECT_DIR/Scripts/reconcile_app_registration.swift&quot; &quot;$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME&quot;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "12A7499E34E542C5B4A3C2C0"
+                     BuildableName = "Music Video Generator.app"
+                     BlueprintName = "MusicVideoMacApp"
+                     ReferencedContainer = "container:MusicVideoMacApp.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -78,6 +96,24 @@
       debugDocumentVersioning = "YES"
       debugServiceExtension = "internal"
       allowLocationSimulation = "YES">
+      <PreActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Select the MusicVideo search entry"
+               scriptText = "/usr/bin/env -u SDKROOT -u SWIFT_DEBUG_INFORMATION_FORMAT -u SWIFT_DEBUG_INFORMATION_VERSION &quot;$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift&quot; -sdk &quot;$SDK_DIR&quot; &quot;$PROJECT_DIR/Scripts/reconcile_app_registration.swift&quot; &quot;$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME&quot; --prefer-built">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "12A7499E34E542C5B4A3C2C0"
+                     BuildableName = "Music Video Generator.app"
+                     BlueprintName = "MusicVideoMacApp"
+                     ReferencedContainer = "container:MusicVideoMacApp.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
       <BuildableProductRunnable
          runnableDebuggingMode = "0">
          <BuildableReference

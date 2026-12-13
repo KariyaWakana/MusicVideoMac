@@ -1,6 +1,296 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Preserve Audio Quality (Automatic)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preserve Audio Quality (Automatic)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留音质（自动适配）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音質を維持（自動調整）"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préserver la qualité audio (automatique)"
+          }
+        }
+      }
+    },
+    "Compatible audio passes through. When decoding is needed, PCM or ALAC avoids another lossy encode. Mixed rates use the highest source rate; mono may be duplicated to stereo. MOV is recommended. Source files are never changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible audio passes through. When decoding is needed, PCM or ALAC avoids another lossy encode. Mixed rates use the highest source rate; mono may be duplicated to stereo. MOV is recommended. Source files are never changed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兼容的音频直接复制；需要解码组装时使用 PCM 或 ALAC，避免再次有损编码。混合采样率采用最高源采样率；单声道可复制为双声道。建议使用 MOV。不会修改源文件。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "互換性のある音声はそのままコピーします。デコードが必要な場合はPCMまたはALACを使用し、追加の非可逆圧縮を避けます。異なるサンプルレートは最も高いレートに統一し、モノラルはステレオに複製する場合があります。MOVを推奨します。元ファイルは変更しません。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’audio compatible est copié tel quel. Si un décodage est nécessaire, PCM ou ALAC évite une nouvelle compression avec perte. Les fréquences mixtes utilisent la plus élevée ; le mono peut être dupliqué en stéréo. MOV est recommandé. Les fichiers sources ne sont jamais modifiés."
+          }
+        }
+      }
+    },
+    "Audio: AAC encoding selected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio: AAC encoding selected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频：已选择 AAC 编码。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声：AACエンコードを選択。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio : encodage AAC sélectionné."
+          }
+        }
+      }
+    },
+    "Audio: original encoding preserved; added waits use real silence.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio: original encoding preserved; added waits use real silence."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频：保留原编码，新增等待使用真实静音。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声：元のエンコードを維持し、追加の待機に実際の無音を使用。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio : encodage d’origine préservé, silences réels pour les pauses ajoutées."
+          }
+        }
+      }
+    },
+    "Audio: compatible ALAC assembly without another lossy encode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio: compatible ALAC assembly without another lossy encode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频：使用兼容的 ALAC 组装，不再进行有损编码。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声：互換性のあるALACで結合し、追加の非可逆圧縮なし。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio : assemblage ALAC compatible, sans nouvelle compression avec perte."
+          }
+        }
+      }
+    },
+    "Audio: decoded floating-point PCM; no additional lossy encoding.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio: decoded floating-point PCM; no additional lossy encoding."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频：解码为浮点 PCM，不再进行有损编码。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声：浮動小数点PCMにデコードし、追加の非可逆圧縮なし。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio : décodage PCM à virgule flottante, sans compression avec perte supplémentaire."
+          }
+        }
+      }
+    },
+    "Lossy sources remain lossy. Decoding to PCM does not restore information lost in the source.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lossy sources remain lossy. Decoding to PCM does not restore information lost in the source."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有损音源仍是有损音源；解码为 PCM 不会恢复源文件已丢失的信息。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非可逆音源は非可逆のままです。PCMへのデコードで失われた情報は復元されません。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sources avec perte le restent. Le décodage PCM ne restaure pas les informations perdues."
+          }
+        }
+      }
+    },
+    "Mixed sample rates were converted to the highest source rate. Resampling changes samples.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixed sample rates were converted to the highest source rate. Resampling changes samples."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "混合采样率已统一为最高源采样率；重采样会改变采样数据。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "異なるサンプルレートを最も高いレートに統一しました。リサンプリングはサンプルを変更します。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fréquences mixtes ont été converties à la fréquence source la plus élevée. Le rééchantillonnage modifie les échantillons."
+          }
+        }
+      }
+    },
+    "Mono tracks were duplicated to stereo; no channels were downmixed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mono tracks were duplicated to stereo; no channels were downmixed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单声道曲目已复制为双声道，没有进行声道缩混。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モノラル曲をステレオに複製しました。チャンネルのダウンミックスは行っていません。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les pistes mono ont été dupliquées en stéréo ; aucun canal n’a été réduit."
+          }
+        }
+      }
+    },
+    "The album contains incompatible surround channel layouts. No channels were downmixed and no source files were changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The album contains incompatible surround channel layouts. No channels were downmixed and no source files were changed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专辑包含不兼容的环绕声声道布局。没有进行声道缩混，也没有修改源文件。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アルバムに互換性のないサラウンドのチャンネル配置が含まれています。ダウンミックスや元ファイルの変更は行っていません。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’album contient des dispositions surround incompatibles. Aucun canal n’a été réduit et aucun fichier source n’a été modifié."
+          }
+        }
+      }
+    },
     "" : {
 
     },
@@ -1009,6 +1299,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加的静音"
+          }
+        }
+      }
+    },
+    "Adds fine noise before encoding to reduce color banding in gradients. Disable to save bitrate; banding may appear after platform recompression." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds fine noise before encoding to reduce color banding in gradients. Disable to save bitrate; banding may appear after platform recompression."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tramage ajoute un bruit fin avant l’encodage pour réduire les bandes de couleur dans les dégradés. Désactivez pour économiser du débit ; des bandes peuvent réapparaître après le réencodage de la plateforme."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ディザーはエンコード前に微細なノイズを加え、グラデーションのバンディングを抑えます。オフにするとビットレートを節約できますが、プラットフォームの再圧縮後にバンディングが現れることがあります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dither 会在编码前加入细微噪声，减少渐变中的色带。关闭可节省码率，但平台二次压缩后可能重新出现色带。"
           }
         }
       }
@@ -7617,58 +7935,58 @@
         }
       }
     },
-    "Original Audio (Passthrough)" : {
+    "Original Audio / Lossless" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Original Audio (Passthrough)"
+            "value" : "Original Audio / Lossless"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Audio d’origine (sans réencodage)"
+            "value" : "Audio d’origine / sans perte"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "元の音声（パススルー）"
+            "value" : "元の音声／ロスレス"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "原音频（直通）"
+            "value" : "原音频／无损"
           }
         }
       }
     },
-    "Original audio is copied without re-encoding. MOV is recommended; unsupported containers fail without converting to AAC. Lossy sources remain lossy." : {
+    "Matching formats pass through. Mixed lossless formats use ALAC at the highest source bit depth and sample rate. Resampling changes samples; AAC is never selected automatically. MOV is recommended. Lossy sources remain lossy." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Original audio is copied without re-encoding. MOV is recommended; unsupported containers fail without converting to AAC. Lossy sources remain lossy."
+            "value" : "Matching formats pass through. Mixed lossless formats use ALAC at the highest source bit depth and sample rate. Resampling changes samples; AAC is never selected automatically. MOV is recommended. Lossy sources remain lossy."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’audio d’origine est copié sans réencodage. MOV est recommandé ; un conteneur incompatible provoque un échec sans conversion en AAC. Les sources avec pertes restent avec pertes."
+            "value" : "Les formats identiques sont copiés sans réencodage. Les formats sans perte mixtes utilisent ALAC avec la profondeur et la fréquence sources les plus élevées. Le rééchantillonnage modifie les échantillons ; AAC n’est jamais sélectionné automatiquement. MOV est recommandé. Les sources avec pertes restent avec pertes."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "元の音声を再エンコードせずにコピーします。MOV を推奨します。コンテナが非対応の場合は AAC に変換せずに停止します。非可逆音源は非可逆のままです。"
+            "value" : "形式が同じ音声はそのままコピーします。可逆音源の形式が混在する場合は、元音源の最大ビット深度とサンプルレートで ALAC に統一します。リサンプリングでサンプル値は変わりますが、AAC は自動選択されません。MOV を推奨します。非可逆音源は非可逆のままです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "原音频直接复制，不重新编码。建议使用 MOV；容器不兼容时会停止导出，不会转为 AAC。有损音源仍是有损的。"
+            "value" : "格式一致时直接复制。无损音源格式混合时，以源音频的最高位深和采样率输出 ALAC。重采样会改变采样值，不会自动选择 AAC。建议使用 MOV。有损音源仍是有损的。"
           }
         }
       }
@@ -12909,6 +13227,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "视频已加入渲染队列。"
+          }
+        }
+      }
+    },
+    "Video Dither" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video Dither"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tramage vidéo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオディザリング"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频抖动（防色带）"
           }
         }
       }

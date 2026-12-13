@@ -27,7 +27,7 @@ struct ExportSettingsForm: View {
             Section {
                 Picker("Audio Quality:", selection: $audioQuality) {
                     Text("Standard (AAC)").tag("AAC")
-                    Text("Original Audio (Passthrough)").tag("Lossless")
+                    Text("Preserve Audio Quality (Automatic)").tag("Lossless")
                 }
                 .onChange(of: audioQuality) { _, newQuality in
                     if newQuality == "Lossless" {
@@ -35,7 +35,7 @@ struct ExportSettingsForm: View {
                     }
                 }
                 if audioQuality == "Lossless" {
-                    Text("Original audio is copied without re-encoding. MOV is recommended; unsupported containers fail without converting to AAC. Lossy sources remain lossy.")
+                    Text("Compatible audio passes through. When decoding is needed, PCM or ALAC avoids another lossy encode. Mixed rates use the highest source rate; mono may be duplicated to stereo. MOV is recommended. Source files are never changed.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }

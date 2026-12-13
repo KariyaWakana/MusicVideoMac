@@ -38,6 +38,10 @@ enum CoverCropper {
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = context
         context.imageInterpolation = .high
+        // Bitmap contexts draw in pixels, even when the representation's size
+        // is expressed in points (for example, a 300 DPI scanned cover).
+        context.cgContext.scaleBy(x: CGFloat(bitmap.pixelsWide) / rect.width,
+                                  y: CGFloat(bitmap.pixelsHigh) / rect.height)
         image.draw(in: CGRect(origin: .zero, size: rect.size), from: rect, operation: .copy, fraction: 1)
         let result = NSImage(size: rect.size); result.addRepresentation(bitmap)
         return result

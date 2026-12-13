@@ -4,7 +4,7 @@
   "tracks" : [
     {
       "duration" : 5.123,
-      "filePath" : "/Users/cgga/Documents/个人文件/MusicVideoMacApp/TestMedia/Malicious_Album/01_Malicious.mp3",
+      "filePath" : "01_Malicious.mp3",
       "id" : "C7C870C5-812C-4251-A3D9-9231CA6BBD78",
       "title" : "\"Quote\" 'Quote' \\Backslash\\ /Slash/ \nNewline \rReturn \tTab <HTML> &amp;",
       "artist" : "Null Byte \u0000 Test"

@@ -65,6 +65,10 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: Tests
+        excludes:
+          - Fixtures
+      - path: Tests/Fixtures/Standard_MP3_Album/01_Neon_Pulse.mp3
+        buildPhase: resources
     dependencies:
       - target: MusicVideoMacApp
     settings:
@@ -76,21 +80,38 @@ targets:
 schemes:
   MusicVideoMacApp:
     build:
+      postActions:
+        - script: '/usr/bin/env -u SDKROOT -u SWIFT_DEBUG_INFORMATION_FORMAT -u SWIFT_DEBUG_INFORMATION_VERSION "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -sdk "$SDK_DIR" "$PROJECT_DIR/Scripts/reconcile_app_registration.swift" "$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME"'
+          name: Keep one MusicVideo search entry
+          settingsTarget: MusicVideoMacApp
       targets:
         MusicVideoMacApp: all
         MusicVideoMacAppTests: [test]
+    run:
+      preActions:
+        - script: '/usr/bin/env -u SDKROOT -u SWIFT_DEBUG_INFORMATION_FORMAT -u SWIFT_DEBUG_INFORMATION_VERSION "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -sdk "$SDK_DIR" "$PROJECT_DIR/Scripts/reconcile_app_registration.swift" "$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME" --prefer-built'
+          name: Select the MusicVideo search entry
+          settingsTarget: MusicVideoMacApp
     test:
       targets:
         - MusicVideoMacAppTests
   # Daily use without LLDB; keep the original Debug scheme for breakpoints.
   MusicVideoMacApp-Fast:
     build:
+      postActions:
+        - script: '/usr/bin/env -u SDKROOT -u SWIFT_DEBUG_INFORMATION_FORMAT -u SWIFT_DEBUG_INFORMATION_VERSION "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -sdk "$SDK_DIR" "$PROJECT_DIR/Scripts/reconcile_app_registration.swift" "$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME"'
+          name: Keep one MusicVideo search entry
+          settingsTarget: MusicVideoMacApp
       targets:
         MusicVideoMacApp: all
         MusicVideoMacAppTests: [test]
     run:
       config: Release
       debugEnabled: false
+      preActions:
+        - script: '/usr/bin/env -u SDKROOT -u SWIFT_DEBUG_INFORMATION_FORMAT -u SWIFT_DEBUG_INFORMATION_VERSION "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -sdk "$SDK_DIR" "$PROJECT_DIR/Scripts/reconcile_app_registration.swift" "$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME" --prefer-built'
+          name: Select the MusicVideo search entry
+          settingsTarget: MusicVideoMacApp
     test:
       config: Debug
       targets:

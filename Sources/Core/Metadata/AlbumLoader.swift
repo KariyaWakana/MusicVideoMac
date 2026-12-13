@@ -36,10 +36,15 @@ struct AlbumLoader {
     var isAudioCD: (URL) -> Bool = OpticalMedia.isAudioCD
 
     func prepare(target: AlbumOpenTarget, includeSubfolders: Bool, defaults: AlbumPreferenceSnapshot) async throws -> PreparedAlbum {
+        defer { withExtendedLifetime(target.access) {} }
+        // Child tasks need only immutable scan inputs, not the UI-owned access lease.
+        let scan = self.scan
+        let url = target.url
+        let timeout: UInt64 = url == nil ? 8_000_000_000 : 300_000_000_000
         let result = await withTaskGroup(of: AlbumScanResult?.self) { group in
-            group.addTask { await scan(target.url, includeSubfolders) }
+            group.addTask { await scan(url, includeSubfolders) }
             group.addTask {
-                try? await Task.sleep(nanoseconds: target.url == nil ? 8_000_000_000 : 300_000_000_000)
+                try? await Task.sleep(nanoseconds: timeout)
                 return nil
             }
             let first = await group.next() ?? nil

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct LayoutSettingsForm: View {
     @Environment(AppViewModel.self) var viewModel
-    @Environment(\.finishTextEditing) private var finishTextEditing
+    @Environment(\.finishTextEditing) private var finishTextEditing: @MainActor @Sendable () -> Void
     private let scope: AlbumPreferenceScope
     private let previewTrackID: UUID?
 
@@ -143,7 +143,7 @@ struct LayoutSettingsForm: View {
 
                 VStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        NumericSlider(title: "Title Size", systemImage: "textformat.size.larger", value: guarded($titleFontSize), range: 20...120, preferenceKey: scope.storageKey("titleFontSize"), defaultValue: AlbumPreferences.factory.appearance.titleFontSize, viewModel: viewModel)
+                        NumericSlider(title: "Title Size", systemImage: "opticaldisc", value: guarded($titleFontSize), range: 20...120, preferenceKey: scope.storageKey("titleFontSize"), defaultValue: AlbumPreferences.factory.appearance.titleFontSize, viewModel: viewModel)
                         if overflow?.titleOverflow == true {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
@@ -157,7 +157,7 @@ struct LayoutSettingsForm: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        NumericSlider(title: "Artist Size", systemImage: "textformat.size", value: guarded($subtitleFontSize), range: 20...80, preferenceKey: scope.storageKey("subtitleFontSize"), defaultValue: AlbumPreferences.factory.appearance.subtitleFontSize, viewModel: viewModel)
+                        NumericSlider(title: "Artist Size", systemImage: "person", value: guarded($subtitleFontSize), range: 20...80, preferenceKey: scope.storageKey("subtitleFontSize"), defaultValue: AlbumPreferences.factory.appearance.subtitleFontSize, viewModel: viewModel)
                         if overflow?.subtitleOverflow == true {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
@@ -171,7 +171,7 @@ struct LayoutSettingsForm: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        NumericSlider(title: "Track Size", systemImage: "textformat.size.smaller", value: guarded($trackFontSize), range: 15...60, preferenceKey: scope.storageKey("trackFontSize"), defaultValue: AlbumPreferences.factory.appearance.trackFontSize, viewModel: viewModel)
+                        NumericSlider(title: "Track Size", systemImage: "music.note", value: guarded($trackFontSize), range: 15...60, preferenceKey: scope.storageKey("trackFontSize"), defaultValue: AlbumPreferences.factory.appearance.trackFontSize, viewModel: viewModel)
                         if overflow?.trackOverflow == true {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)

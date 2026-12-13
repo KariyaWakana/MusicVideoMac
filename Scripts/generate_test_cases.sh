@@ -2,7 +2,7 @@
 # generate_test_cases.sh
 # This script uses FFmpeg to synthesize local audio files for testing MusicVideoMacApp.
 
-set -e
+set -euo pipefail
 
 # Use /opt/homebrew/bin/ffmpeg if it exists, otherwise assume ffmpeg is in PATH
 FFMPEG_CMD="ffmpeg"
@@ -12,8 +12,10 @@ fi
 
 echo "🎵 Starting Test Media Synthesis..."
 
-BASE_DIR="./TestMedia"
-mkdir -p "$BASE_DIR"
+# Generate a fresh disposable copy even when invoked outside the checkout.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BASE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/MusicVideoFixtures.XXXXXX")"
+printf 'Generated fixtures: %s\n' "$BASE_DIR"
 
 # ---------------------------------------------------------
 # 1. Standard MP3 Album (ID3 Tags)
@@ -25,6 +27,10 @@ mkdir -p "$MP3_DIR"
 $FFMPEG_CMD -y -f lavfi -i "sine=frequency=440:duration=10" -metadata title="Neon Pulse" -metadata artist="Synthesizer" -metadata album="Retro Days" -c:a libmp3lame -q:a 2 "$MP3_DIR/01_Neon_Pulse.mp3" -loglevel error
 $FFMPEG_CMD -y -f lavfi -i "sine=frequency=660:duration=10" -metadata title="Cyber City" -metadata artist="Synthesizer" -metadata album="Retro Days" -c:a libmp3lame -q:a 2 "$MP3_DIR/02_Cyber_City.mp3" -loglevel error
 $FFMPEG_CMD -y -f lavfi -i "sine=frequency=880:duration=10" -metadata title="Sunset Drive" -metadata artist="Synthesizer" -metadata album="Retro Days" -c:a libmp3lame -q:a 2 "$MP3_DIR/03_Sunset_Drive.mp3" -loglevel error
+# Reuse the synthetic track and the hand-written Unicode stress case.
+mkdir "$BASE_DIR/Malicious_Album"
+cp "$MP3_DIR/01_Neon_Pulse.mp3" "$BASE_DIR/Malicious_Album/01_Malicious.mp3"
+cp "$REPO_ROOT/Tests/Fixtures/Malicious_Album/.mv_settings.json" "$BASE_DIR/Malicious_Album/"
 echo "✅ MP3 Album Created."
 
 # ---------------------------------------------------------
@@ -69,10 +75,11 @@ $FFMPEG_CMD -y -f lavfi -i "sine=frequency=660:duration=10" -c:a pcm_s16be "$VCD
 $FFMPEG_CMD -y -f lavfi -i "sine=frequency=880:duration=10" -c:a pcm_s16be "$VCD_DIR/03_Track_3.aiff" -loglevel error
 
 # Create a read-only DMG to simulate a CD
-hdiutil create -volname "Audio CD Test" -srcfolder "$VCD_DIR" -ov -format UDRO "$BASE_DIR/Virtual_CD.dmg" > /dev/null
+hdiutil create -volname "Audio CD Test" -srcfolder "$VCD_DIR" -format UDRO "$BASE_DIR/Virtual_CD.dmg" > /dev/null
 
 # Clean up the source folder as it's packaged in the dmg now
-rm -rf "$VCD_DIR"
+rm "$VCD_DIR/01_Track_1.aiff" "$VCD_DIR/02_Track_2.aiff" "$VCD_DIR/03_Track_3.aiff"
+rmdir "$VCD_DIR"
 
 echo "✅ Virtual CD (.dmg) Created."
 echo "🎉 All Test Cases Synthesized Successfully in '$BASE_DIR/'"

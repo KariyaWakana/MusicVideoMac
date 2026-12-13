@@ -80,7 +80,7 @@ class AppViewModel {
         }
     }
 
-    deinit { if let preferenceObserver { NotificationCenter.default.removeObserver(preferenceObserver) } }
+    isolated deinit { if let preferenceObserver { NotificationCenter.default.removeObserver(preferenceObserver) } }
 
     // Compatibility surface for existing SwiftUI bindings. Storage has a single owner.
     var meta: AlbumMetadata { get { session.meta } set { session.meta = newValue } }

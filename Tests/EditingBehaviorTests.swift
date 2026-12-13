@@ -172,10 +172,48 @@ final class EditingBehaviorTests: XCTestCase {
                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         bitmap.size = NSSize(width: 100, height: 200)
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                bitmap.setColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), atX: x, y: y)
+            }
+        }
         let image = NSImage(size: bitmap.size); image.addRepresentation(bitmap)
         let cropped = try CoverCropper.crop(image, scale: 1, offset: .zero)
         let output = try XCTUnwrap(cropped.representations.first as? NSBitmapImageRep)
         XCTAssertEqual(cropped.size, NSSize(width: 100, height: 100))
         XCTAssertEqual(output.pixelsWide, 200); XCTAssertEqual(output.pixelsHigh, 200)
+        for (x, y) in [(0, 0), (199, 0), (0, 199), (199, 199), (100, 100)] {
+            let color = try XCTUnwrap(output.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+            XCTAssertEqual(color.alphaComponent, 1, accuracy: 0.001)
+            XCTAssertEqual(color.redComponent, 1, accuracy: 0.001)
+        }
+    }
+
+    func testScannedCoverCropFillsSavedPNGAt300DPI() throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 141, pixelsHigh: 143,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                  isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = NSSize(width: 141 * 72.0 / 300, height: 143 * 72.0 / 300)
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                bitmap.setColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), atX: x, y: y)
+            }
+        }
+        let sourcePNG = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let source = try XCTUnwrap(NSImage(data: sourcePNG))
+        let cropped = try CoverCropper.crop(source, scale: 1, offset: .zero)
+        let output = try XCTUnwrap(cropped.representations.first as? NSBitmapImageRep)
+        let savedPNG = try XCTUnwrap(output.representation(using: .png, properties: [:]))
+        let reloaded = try XCTUnwrap(NSBitmapImageRep(data: savedPNG))
+        XCTAssertEqual(reloaded.pixelsWide, 141)
+        XCTAssertEqual(reloaded.pixelsHigh, 141)
+        var filledPixels = 0
+        for y in 0..<reloaded.pixelsHigh {
+            for x in 0..<reloaded.pixelsWide {
+                let color = try XCTUnwrap(reloaded.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                if color.alphaComponent >= 0.999 && color.redComponent >= 0.999 { filledPixels += 1 }
+            }
+        }
+        XCTAssertEqual(filledPixels, reloaded.pixelsWide * reloaded.pixelsHigh)
     }
 }

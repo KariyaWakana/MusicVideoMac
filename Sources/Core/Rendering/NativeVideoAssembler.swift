@@ -81,11 +81,14 @@ class NativeVideoAssembler {
                 let scale = configuration.resolution.scale
 
                 let timeline = try RenderTimelinePlan(meta: meta, configuration: configuration)
+                let audioPlan = try await AudioAssemblyPlan.inspect(meta: meta, timeline: timeline,
+                    quality: configuration.audioQuality, destination: destination.url)
+                await MainActor.run { progress(audioPlan.description, 0.02) }
 
-                try await performAssembly(meta: meta, coverImage: coverImage, renderSize: renderSize, scale: scale, timeline: timeline, outputURL: transaction.stagedURL, configuration: configuration, progress: progress)
+                try await performAssembly(meta: meta, coverImage: coverImage, renderSize: renderSize, scale: scale, timeline: timeline, audioPlan: audioPlan, outputURL: transaction.stagedURL, configuration: configuration, progress: progress)
                 await MainActor.run { progress(L10n.text("Validating and saving video..."), 0.99) }
                 try await transaction.validateVideo()
-                let outputReport = try await RenderOutputReport.inspect(url: transaction.stagedURL, configuration: configuration, timeline: timeline)
+                let outputReport = try await RenderOutputReport.inspect(url: transaction.stagedURL, configuration: configuration, timeline: timeline, audioPlan: audioPlan)
                 try Task.checkCancellation()
                 try cancellation.beginCommit()
                 try transaction.commit()
@@ -101,7 +104,7 @@ class NativeVideoAssembler {
         cancellation.attach(task)
     }
 
-    private static func performAssembly(meta: AlbumMetadata, coverImage: NSImage?, renderSize: CGSize, scale: CGFloat, timeline: RenderTimelinePlan, outputURL: URL, configuration: RenderConfiguration, progress: @escaping @MainActor @Sendable (String, Double?) -> Void) async throws {
+    private static func performAssembly(meta: AlbumMetadata, coverImage: NSImage?, renderSize: CGSize, scale: CGFloat, timeline: RenderTimelinePlan, audioPlan: AudioAssemblyPlan, outputURL: URL, configuration: RenderConfiguration, progress: @escaping @MainActor @Sendable (String, Double?) -> Void) async throws {
 
         let fps = configuration.frameRate
         let useSegmentAssembly = configuration.segmented
@@ -110,7 +113,7 @@ class NativeVideoAssembler {
         // Decide the rendering strategy before creating a writer. The segment
         // path owns its own writer and must not leave an unused writer session open.
         if useSegmentAssembly && useCFR {
-            try await assembleWithSegments(meta: meta, coverImage: coverImage, destinationURL: outputURL, renderSize: renderSize, scale: scale, fps: fps, configuration: configuration, timeline: timeline, progress: progress)
+            try await assembleWithSegments(meta: meta, coverImage: coverImage, destinationURL: outputURL, renderSize: renderSize, scale: scale, fps: fps, configuration: configuration, timeline: timeline, audioPlan: audioPlan, progress: progress)
             return
         }
 
@@ -339,7 +342,7 @@ class NativeVideoAssembler {
         defer { try? FileManager.default.removeItem(at: muxDirectory) }
         try await AudioVideoMuxer.export(composition: composition, video: compVideoTrack, audio: compAudioTrack,
                                         videoDuration: timeline.videoDuration, audioDuration: timeline.audioDuration,
-                                        destinationURL: outputURL, quality: configuration.audioQuality,
+                                        destinationURL: outputURL, plan: audioPlan,
                                         temporaryDirectory: muxDirectory, progress: progress)
     }
 
@@ -554,6 +557,7 @@ extension NativeVideoAssembler {
         fps: Double,
         configuration: RenderConfiguration,
         timeline: RenderTimelinePlan,
+        audioPlan: AudioAssemblyPlan,
         progress: @escaping @MainActor @Sendable (String, Double) -> Void
     ) async throws {
 
@@ -822,7 +826,7 @@ extension NativeVideoAssembler {
 
         try await AudioVideoMuxer.export(composition: composition, video: compVideoTrack, audio: compAudioTrack,
                                         videoDuration: currentVideoTime, audioDuration: timeline.audioDuration,
-                                        destinationURL: destinationURL, quality: configuration.audioQuality,
+                                        destinationURL: destinationURL, plan: audioPlan,
                                         temporaryDirectory: tempDir, progress: { message, percent in
                                             progress(message, percent ?? 0.8)
                                         })

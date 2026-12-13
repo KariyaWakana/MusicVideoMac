@@ -50,12 +50,19 @@ struct NumericSlider: View {
     @State private var initialValue: Double?
     @State private var editingSessionID: UUID?
     @FocusState private var isEditingValue: Bool
-    @Environment(\.finishTextEditing) private var finishTextEditing
+    @Environment(\.finishTextEditing) private var finishTextEditing: @MainActor @Sendable () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Label(LocalizedStringKey(title), systemImage: systemImage)
-                .frame(minWidth: 100, idealWidth: 120, alignment: .leading)
+            Label {
+                Text(LocalizedStringKey(title))
+            } icon: {
+                Image(systemName: systemImage)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+            }
+            .frame(minWidth: 100, idealWidth: 120, alignment: .leading)
 
             Slider(value: $value, in: range) { editing in
                 if editing {
@@ -69,8 +76,10 @@ struct NumericSlider: View {
                     }
                 }
             }
+            .accessibilityLabel(Text(LocalizedStringKey(title)))
 
             TextField("", value: $value, format: .number)
+                .accessibilityLabel(Text(LocalizedStringKey(title)))
                 .focused($isEditingValue)
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
