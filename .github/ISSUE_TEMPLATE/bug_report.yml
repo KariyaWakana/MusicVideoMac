@@ -1,0 +1,46 @@
+name: 问题反馈 · Bug report
+description: 报告导入、预览、导出或其他功能异常。Report unexpected behavior.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容公开可见。请隐去用户名、文件路径和私人信息。可以用合成音轨复现，无需上传原专辑或完整日志。
+
+        Reports are public. Remove names, paths and private details. Synthetic audio is enough. Please keep your original album and full logs private.
+  - type: input
+    id: environment
+    attributes:
+      label: 应用与系统版本 · App and macOS versions
+      description: 如果从源码构建，可附上提交编号。Include the commit if you built from source.
+      placeholder: Music Video Generator 2.0.0 (build 2), macOS 15.5, Apple M2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 · Steps to reproduce
+      description: 从打开专辑开始，写下触发问题的操作。Start with how you opened the album.
+      placeholder: |
+        1. 拖入一张双碟专辑。Open a two-disc album.
+        2. 设置 3 秒换碟间隔。Set a 3-second disc gap.
+        3. 导出 MOV。Export a MOV file.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果 · Expected and actual results
+      description: 如果涉及音画不同步，请标出时间点和播放器。For sync issues, include the timestamp and player.
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: 音源与导出设置 · Media and export settings
+      description: 如适用，写下音频格式、采样率、碟数、导出格式与帧率。Include only relevant details.
+      placeholder: 2 discs, MP3 44.1 kHz, MOV, 1080p, 30 fps
+  - type: textarea
+    id: details
+    attributes:
+      label: 补充信息 · Additional details
+      description: 可贴出已脱敏的报错或局部截图。A redacted error message or cropped screenshot can help.

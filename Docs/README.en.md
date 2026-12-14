@@ -7,14 +7,14 @@
 <p align="center">Turn an album into a video. Keep the cover art and track order, and highlight each song as it plays.</p>
 
 <p align="center">
-  <a href="../README.md">简体中文</a> · English · <a href="#build-from-source">Build from source</a> · <a href="https://github.com/KariyaWakana/MusicVideoMac/issues">Report an issue</a>
+  <a href="../README.md">简体中文</a> · English · <a href="#build-from-source">Build from source</a> · <a href="https://github.com/KariyaWakana/MusicVideoMac/issues/new/choose">Bugs and suggestions</a>
 </p>
 
 ![A video frame from Inland Sea. The cover shows an island sunset on the right, with the title track highlighted at the lower left.](Images/inland-sea.jpg)
 
 **macOS 14 or later** · English / 简体中文 / 日本語 / Français
 
-Version 2.0 is in development. You can [build it from source](#build-from-source). Testing on macOS 14 hardware is still pending.
+Version 2.0 is in development. See the [changelog](CHANGELOG.md#english-summary) or [build it from source](#build-from-source). Testing on macOS 14 hardware is still pending.
 
 ## Make your first video
 
@@ -46,3 +46,11 @@ The app uses Swift, SwiftUI and AVFoundation. Both export paths share a track ti
 [macOS checks](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml) builds the app and runs tests for media export, editing, typography, concurrency and localization. Local typography tests require the [Lexend variable font](https://github.com/google/fonts/tree/main/ofl/lexend). Install it in Font Book or set `MV_TEST_LEXEND_PATH` to the local TTF file for the test process.
 
 Further documentation is available in Chinese, including the [development guide](DEVELOPMENT.md), [chapter guide](CHAPTERS_GUIDE.md), [typography notes](TYPOGRAPHY_GUIDE.md) and [architecture guidelines](../AGENTS.md).
+
+## Contributing
+
+See the [contribution guide](../.github/CONTRIBUTING.md#english) to report a problem, suggest a translation or submit a code change.
+
+## License
+
+The [MIT License](../LICENSE) covers the code and accompanying documentation. It excludes the app icon, design files and showcase images. See [assets and third-party notices](NOTICES.md#english) for details.

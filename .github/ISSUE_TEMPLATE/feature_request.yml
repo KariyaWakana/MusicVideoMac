@@ -1,0 +1,28 @@
+name: 功能建议 · Feature request
+description: 分享你的专辑和使用场景。Tell us about your workflow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        用自己的话描述即可。示例可以使用虚构曲名，请勿上传私人曲库或未获授权的素材。
+
+        A short example with fictional track names is welcome. Keep personal files and unlicensed material out of this public thread.
+  - type: textarea
+    id: task
+    attributes:
+      label: 你正在做什么？ · What are you trying to do?
+      description: 哪一步最费时间，或目前无法完成？Where do you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望看到什么结果？ · What would a good result look like?
+      description: 可以描述最终视频、专辑排版或操作步骤。Describe the video, layout or interaction you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 目前的做法 · Current workaround
+      description: 如果有临时办法，哪些部分值得保留？What already works well for you?

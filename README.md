@@ -7,14 +7,14 @@
 <p align="center">把一张专辑做成一支视频。保留唱片的封面与曲序，让正在播放的曲目亮起来。</p>
 
 <p align="center">
-  简体中文 · <a href="Docs/README.en.md">English</a> · <a href="Docs/DEVELOPMENT.md">构建指南</a> · <a href="https://github.com/KariyaWakana/MusicVideoMac/issues">反馈问题</a>
+  简体中文 · <a href="Docs/README.en.md">English</a> · <a href="Docs/DEVELOPMENT.md">构建指南</a> · <a href="https://github.com/KariyaWakana/MusicVideoMac/issues/new/choose">问题与建议</a>
 </p>
 
 ![《Inland Sea》视频画面。右侧是落日与群岛的封面，左下角曲目表中正在播放同名曲。](Docs/Images/inland-sea.jpg)
 
 **macOS 14 及以上** · 简体中文 / English / 日本語 / Français
 
-2.0 开发中，当前可[从源码构建](Docs/DEVELOPMENT.md)。正式发布前仍需在 macOS 14 上完成运行和交互验收。
+2.0 开发中，可查看[更新记录](Docs/CHANGELOG.md)或[从源码构建](Docs/DEVELOPMENT.md)。正式发布前仍需在 macOS 14 上完成运行和交互验收。
 
 ## 做第一支视频
 
@@ -41,8 +41,13 @@
 
 应用使用 Swift、SwiftUI 和 AVFoundation。导出时可复用静态片段，单独渲染转场。两条导出路径共用一份曲目时间轴。
 
+- [报告问题、改进翻译或贡献代码](.github/CONTRIBUTING.md)
 - [打开工程、运行测试和查找源码](Docs/DEVELOPMENT.md)
 - [查看最近的构建与测试结果](https://github.com/KariyaWakana/MusicVideoMac/actions/workflows/macos.yml)
 - [了解专辑配置、音频策略与导出流程](Docs/V2_REFACTOR_GUIDE.md)
 - [查看发布验收清单](Docs/V2_REFACTOR_TODO.md) 和 [界面待办](Docs/FRONTEND_TODO.md)
 - [阅读架构约定](AGENTS.md) 和 [仓库维护规则](Docs/MAINTENANCE.md)
+
+## 许可
+
+代码和配套文档采用 [MIT 许可证](LICENSE)。应用图标、设计源文件和展示图片不在授权范围内。详见[素材与第三方说明](Docs/NOTICES.md)。
